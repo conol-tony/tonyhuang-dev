@@ -1,0 +1,44 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { SITE } from '../../consts';
+import { talks } from '../../data/talks';
+import { formatDate } from '../../lib/reading-time';
+
+const sorted = [...talks].sort((a, b) => (a.date < b.date ? 1 : -1));
+---
+
+<BaseLayout title="Speaking" description="Talks by Tony Huang.">
+  <h1>Speaking</h1>
+  <p class="lede">
+    I talk about hardware tooling, developer tools, and building with AI. If you’d like me to
+    speak at your event, <a href={`mailto:${SITE.email}`}>get in touch</a>.
+  </p>
+
+  <ul class="entry-list">
+    {
+      sorted.map((talk) => (
+        <li class="entry">
+          <h2>
+            {talk.event} — {talk.title}
+          </h2>
+          <p class="entry-meta">
+            {formatDate(new Date(talk.date))} · {talk.location}
+            {talk.slides && (
+              <>
+                {' · '}
+                <a href={talk.slides}>Slides</a>
+              </>
+            )}
+            {talk.video && (
+              <>
+                {' · '}
+                <a href={talk.video}>Video</a>
+              </>
+            )}
+          </p>
+          {talk.description && <p class="entry-desc">{talk.description}</p>}
+        </li>
+      ))
+    }
+  </ul>
+</BaseLayout>

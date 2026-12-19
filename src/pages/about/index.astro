@@ -1,0 +1,44 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { SITE } from '../../consts';
+import { profile } from '../../data/profile';
+---
+
+<BaseLayout title="About" description={`About ${profile.name}.`}>
+  <h1>{profile.name}</h1>
+  <p class="lede">{profile.role} · {profile.location}</p>
+
+  {
+    profile.bio.map((paragraph) => (
+      <p>{paragraph}</p>
+    ))
+  }
+
+  <h2>Background</h2>
+  <ul class="entry-list">
+    {
+      profile.experience.map((item) => (
+        <li class="entry">
+          <span class="entry-title">{item.title}, {item.org}</span>
+          <p class="entry-meta">{item.period}</p>
+          <p class="entry-desc">{item.note}</p>
+        </li>
+      ))
+    }
+  </ul>
+
+  <h2>Elsewhere</h2>
+  <ul>
+    {
+      SITE.links.map((link) => (
+        <li>
+          <a href={link.href}>{link.label}</a>
+        </li>
+      ))
+    }
+    <li>
+      <a href={`mailto:${SITE.email}`}>{SITE.email}</a>
+    </li>
+    <li><a href="/links/">All links →</a></li>
+  </ul>
+</BaseLayout>

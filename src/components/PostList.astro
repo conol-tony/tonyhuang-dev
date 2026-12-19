@@ -1,0 +1,26 @@
+---
+import { formatDate, readingTime } from '../lib/reading-time';
+
+interface Props {
+  posts: any[];
+}
+
+const { posts } = Astro.props;
+---
+
+<ul class="entry-list">
+  {
+    posts.map((post) => (
+      <li class="entry">
+        <a class="entry-title" href={`/writing/${post.id}/`}>
+          {post.data.title}
+        </a>
+        <p class="entry-meta">
+          {formatDate(post.data.pubDate)} · {readingTime(post.body)} min read
+        </p>
+        <p class="entry-desc">{post.data.description}</p>
+      </li>
+    ))
+  }
+  {posts.length === 0 && <li class="entry muted">Nothing here yet.</li>}
+</ul>

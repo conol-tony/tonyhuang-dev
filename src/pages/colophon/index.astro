@@ -1,0 +1,16 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Colophon" description="How tonyhuang.dev is built.">
+  <h1>Colophon</h1>
+  <p class="lede">How this site is made.</p>
+
+  <ul>
+    <li>Built with <a href="https://astro.build">Astro</a> — static pages, no client-side JavaScript.</li>
+    <li>Hosted on <a href="https://workers.cloudflare.com/">Cloudflare Workers</a> static assets, deployed with the Cloudflare CLI (<code>cf deploy</code>).</li>
+    <li>Domain on Cloudflare Registrar; DNS, email routing and analytics all on Cloudflare.</li>
+    <li>Content is Markdown in a git repository; the build is static HTML.</li>
+    <li>No cookies, no trackers, no ads.</li>
+  </ul>
+</BaseLayout>
