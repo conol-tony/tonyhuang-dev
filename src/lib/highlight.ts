@@ -70,7 +70,7 @@ const createBundled = createBundledHighlighter({
 /** A highlighter with no grammars yet; they are added by `loadLanguage`. */
 export const createHighlighter = () => createBundled({ themes: [THEME], langs: [] });
 
-/** Above this, colour is not worth the CPU time of saving (the same limit as Conol). */
+/** New code coloured per save, about a file's worth, as in Conol. Workers stops requests that use too much CPU time. */
 export const HIGHLIGHT_MAX_CHARS = 20_000;
 
 const BY_ALIAS = new Map(
@@ -95,16 +95,18 @@ export type Highlight = (code: string, language: unknown) => CodeToken[] | null;
 // Only a finished highlighter is shared. A Worker may not wait on a promise that belongs to another request.
 let shared: Awaited<ReturnType<typeof createHighlighter>> | undefined;
 
-/** Loads the grammars for the given languages. Whatever cannot be highlighted stays plain; saving never fails over it. */
+/** Loads the grammars for one document's languages. Whatever cannot be highlighted stays plain; saving never fails over it. */
 export async function loadHighlight(languages: unknown[]): Promise<Highlight> {
   const wanted = [...new Set(languages.map(grammarFor))].filter((id) => id !== null);
   if (wanted.length === 0) return () => null;
+  let budget = HIGHLIGHT_MAX_CHARS;
   try {
     const highlighter = (shared ??= await createHighlighter());
     await highlighter.loadLanguage(...wanted);
     return (code, language) => {
       const lang = grammarFor(language);
-      if (!lang || code.length > HIGHLIGHT_MAX_CHARS) return null;
+      if (!lang || code.length > budget) return null;
+      budget -= code.length;
       try {
         return mergeTokens(highlighter.codeToTokensBase(code, { lang, theme: THEME }));
       } catch (error) {

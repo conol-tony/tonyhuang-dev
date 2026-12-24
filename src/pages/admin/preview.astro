@@ -23,7 +23,6 @@ try {
 }
 
 const { blocks } = input.document(data);
-const { html, wordCount } = await renderDocument(blocks, await documentImageSizes(env.DB, blocks));
 const text = (key: string) => (typeof data[key] === 'string' ? (data[key] as string).trim() : '');
 const link = (key: string) => {
   const value = text(key);
@@ -39,6 +38,7 @@ const status = text('status') || 'draft';
 
 // A saved post keeps its own dates; only a new one is dated now.
 const saved = !isProject && text('id') ? await getPost(env.DB, text('id'), now) : null;
+const { html, wordCount } = await renderDocument(blocks, await documentImageSizes(env.DB, blocks), saved?.html);
 const post: Post = {
   id: text('id'), slug: text('slug'), title: text('title') || 'Untitled', excerpt: text('excerpt'),
   cover_url: image, cover_alt: alt('cover_alt'), tags, status: 'draft', scheduled_for: null,

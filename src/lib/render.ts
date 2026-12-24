@@ -6,7 +6,7 @@
  * walks the document JSON instead. Only known blocks, styles and URL schemes are
  * emitted and all text is escaped, so the output needs no separate sanitising.
  */
-import { loadHighlight, type Highlight } from './highlight';
+import { loadHighlight } from './highlight';
 import { countWords } from './text';
 
 type Json = Record<string, any>;
@@ -155,20 +155,38 @@ export function imageUrls(input: unknown): string[] {
   ]);
 }
 
-function renderCode(code: string, language: unknown, highlight: Highlight): string {
-  const tokens = highlight(code, language);
-  if (!tokens) return escapeHtml(code);
-  return tokens
-    .map(({ text, kind }) => (kind ? `<span class="token-${kind}">${escapeHtml(text)}</span>` : escapeHtml(text)))
-    .join('');
+/** The coloured HTML inside a code block, or null to show it plain. */
+type Highlight = (block: Json) => string | null;
+
+const codeTag = (block: Json) => {
+  const language = String(block.props?.language ?? '').replace(/[^\w+#-]/g, '');
+  return `<code${language ? ` class="language-${language}"` : ''}>`;
+};
+const plainCode = (block: Json) => codeTag(block) + escapeHtml(inlineText(block.content));
+
+const codeBlocks = (input: unknown): Json[] =>
+  list(input).flatMap((block) => [...(block.type === 'codeBlock' ? [block] : []), ...codeBlocks(block.children)]);
+
+/** Coloured code in HTML from an earlier save, by its uncoloured form. */
+function savedHighlights(html: string): Map<string, string> {
+  const saved = new Map<string, string>();
+  for (const [, tag, inner] of html.matchAll(/<pre>(<code[^>]*>)([^]*?)<\/code><\/pre>/g)) {
+    if (inner.includes('<span class="token-')) saved.set(tag + inner.replace(/<[^>]+>/g, ''), inner);
+  }
+  return saved;
 }
 
-/** Languages of every code block, for loading their grammars before rendering. */
-function codeLanguages(input: unknown): unknown[] {
-  return list(input).flatMap((block) => [
-    ...(block.type === 'codeBlock' ? [block.props?.language] : []),
-    ...codeLanguages(block.children),
-  ]);
+/** Colours a document's code. Unchanged code keeps its saved colours, because loading a grammar is slow. */
+async function documentHighlight(blocks: unknown[], previousHtml: string): Promise<Highlight> {
+  const saved = savedHighlights(previousHtml);
+  const changed = codeBlocks(blocks).filter((block) => !saved.has(plainCode(block)));
+  const highlight = await loadHighlight(changed.map((block) => block.props?.language));
+  return (block) =>
+    saved.get(plainCode(block)) ??
+    highlight(inlineText(block.content), block.props?.language)
+      ?.map(({ text, kind }) => (kind ? `<span class="token-${kind}">${escapeHtml(text)}</span>` : escapeHtml(text)))
+      .join('') ??
+    null;
 }
 
 function renderListItem(block: Json, sizes: ImageSizes, highlight: Highlight): string {
@@ -208,10 +226,8 @@ function renderBlock(block: Json, sizes: ImageSizes, highlight: Highlight): stri
       return `<blockquote${attrs}>${inner()}${renderBlocks(block.children, sizes, highlight)}</blockquote>`;
     case 'toggleListItem':
       return `<details><summary${attrs}>${inner()}</summary>${renderBlocks(block.children, sizes, highlight)}</details>`;
-    case 'codeBlock': {
-      const language = String(props.language ?? '').replace(/[^\w+#-]/g, '');
-      return `<pre><code${language ? ` class="language-${language}"` : ''}>${renderCode(inlineText(block.content), props.language, highlight)}</code></pre>${children()}`;
-    }
+    case 'codeBlock':
+      return `<pre>${codeTag(block)}${highlight(block) ?? escapeHtml(inlineText(block.content))}</code></pre>${children()}`;
     case 'table':
       return renderTable(block.content) + children();
     case 'image':
@@ -260,7 +276,8 @@ export function documentText(input: unknown): string {
     .trim();
 }
 
-export async function renderDocument(blocks: unknown[], sizes: ImageSizes = {}) {
-  const highlight = await loadHighlight(codeLanguages(blocks));
+/** `previousHtml` is what the document rendered to when last saved, if it was. */
+export async function renderDocument(blocks: unknown[], sizes: ImageSizes = {}, previousHtml = '') {
+  const highlight = await documentHighlight(blocks, previousHtml);
   return { html: renderBlocks(blocks, sizes, highlight), wordCount: countWords(documentText(blocks)) };
 }

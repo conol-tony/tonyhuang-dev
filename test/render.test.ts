@@ -168,6 +168,21 @@ describe('code blocks', () => {
     }
   });
 
+  it('keeps saved colours for unchanged code, and colours only what changed', async () => {
+    const block = (content: string, language = 'typescript') => ({ type: 'codeBlock', props: { language }, content });
+    const first = (await renderDocument([block('const a = "<b>";'), block('SELECT 1', 'sql')])).html;
+    // A marker shows which blocks came from the saved HTML.
+    const saved = first.replaceAll('token-keyword', 'token-saved');
+    const { html } = await renderDocument([block('SELECT 1', 'sql'), block('const b = 2;'), block('const a = "<b>";')], {}, saved);
+    const [sql, changed, same] = html.split('</pre>');
+    expect(sql).toContain('<span class="token-saved">SELECT');
+    expect(changed).toContain('<span class="token-keyword">const');
+    expect(same).toContain('<span class="token-saved">const');
+    // The same words in another language are not the same code, and plain saved code is coloured now.
+    expect((await renderDocument([block('SELECT 1')], {}, saved)).html).not.toContain('token-saved');
+    expect((await renderDocument([block('let a')], {}, '<pre><code class="language-typescript">let a</code></pre>')).html).toContain('token-keyword');
+  });
+
   it('highlights code nested in other blocks', async () => {
     const block = { type: 'codeBlock', props: { language: 'sql' }, content: 'SELECT 1' };
     const { html } = await renderDocument([{ type: 'bulletListItem', content: 'a', children: [block] }]);
