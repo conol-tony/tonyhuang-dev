@@ -735,3 +735,129 @@ test('a changed long title drops the slug confirmed for the old one', async ({ a
   await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   await expect(admin.getByLabel('Slug')).toHaveValue(changed);
 });
+
+const isLive = async (page: Page, path: string) => (await (await page.request.get(path)).text()).includes('PRIVATE NOTES');
+
+for (const width of [390, 1440]) {
+  for (const how of ['a manual save', 'an autosave'] as const) {
+    test(`${how} that meets a publication from another tab shows it, and asks before going live (${width}px)`, async ({ admin, site, createPost }) => {
+      await admin.setViewportSize({ width, height: 900 });
+      const post = await createPost({ title: `Private, ${how}, ${width}` });
+      await admin.goto(`/admin/posts/${post.id}`);
+      await admin.getByLabel('Excerpt').fill('PRIVATE NOTES');
+      await expect.poll(() => backups(admin, `post/${post.id}`)).toHaveLength(1);
+
+      // Another tab publishes the version this one opened.
+      await api(admin.request, site.url, 'PUT', `/api/admin/posts/${post.id}`, {
+        title: post.title,
+        slug: post.slug,
+        content: [paragraph('Public paragraph.')],
+        action: 'publish',
+        base_updated_at: post.updated_at,
+      });
+      if (how === 'a manual save') await admin.getByRole('button', { name: 'Save draft' }).click();
+      const conflict = admin.getByRole('alert').filter({ hasText: 'now published' });
+      await expect(conflict).toBeVisible({ timeout: 20_000 });
+      await expect(admin.locator('.badge')).toHaveText('published');
+      await expect(admin.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+      await expect(admin.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0);
+      await expect(admin.getByLabel('Excerpt')).toHaveValue('PRIVATE NOTES');
+
+      // Update is no way around the choice, and the copy kept here still counts as made on the older version.
+      await admin.getByRole('button', { name: 'Update' }).click();
+      await admin.waitForTimeout(1000);
+      await expect(conflict).toBeVisible();
+      expect(await isLive(admin, `/blog/${post.slug}`)).toBe(false);
+      const [key] = await backups(admin, `post/${post.id}`);
+      expect(await admin.evaluate((k) => JSON.parse(localStorage.getItem(k)!).base, key)).toBe(post.updated_at);
+
+      let asked = '';
+      admin.once('dialog', (dialog) => {
+        asked = dialog.message();
+        void dialog.dismiss();
+      });
+      await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+      await expect.poll(() => asked).toMatch(/live/);
+      await admin.waitForTimeout(500);
+      expect(await isLive(admin, `/blog/${post.slug}`)).toBe(false);
+
+      admin.once('dialog', (dialog) => void dialog.accept());
+      await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+      await expect(conflict).toBeHidden();
+      expect(await isLive(admin, `/blog/${post.slug}`)).toBe(true);
+    });
+  }
+}
+
+test('a project save that meets a publication from another tab shows it, and asks before going live', async ({ admin, site }) => {
+  const project = await api<{ id: string; slug: string; updated_at: string }>(admin.request, site.url, 'POST', '/api/admin/projects', {
+    title: 'Private project',
+    status: 'draft',
+    content: [],
+  });
+  await admin.goto(`/admin/projects/${project.id}`);
+  await admin.getByLabel('Summary').fill('PRIVATE NOTES');
+  await api(admin.request, site.url, 'PUT', `/api/admin/projects/${project.id}`, {
+    title: 'Private project',
+    slug: project.slug,
+    status: 'published',
+    content: [],
+    base_updated_at: project.updated_at,
+  });
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  const conflict = admin.getByRole('alert').filter({ hasText: 'now published' });
+  await expect(conflict).toBeVisible();
+  await expect(admin.locator('.badge')).toHaveText('published');
+
+  const stored = () => site.db.prepare('SELECT summary, status FROM projects WHERE id = ?').bind(project.id).first<Record<string, string>>();
+  let asked = '';
+  admin.once('dialog', (dialog) => {
+    asked = dialog.message();
+    void dialog.dismiss();
+  });
+  await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect.poll(() => asked).toMatch(/live/);
+  await admin.waitForTimeout(500);
+  expect((await stored())!.summary).not.toBe('PRIVATE NOTES');
+
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect(conflict).toBeHidden();
+  expect(await stored()).toMatchObject({ summary: 'PRIVATE NOTES', status: 'published' });
+});
+
+test('recovered edits whose slug followed the title overwrite a post published meanwhile, keeping its address', async ({ admin, site }) => {
+  await admin.goto('/admin/posts/new');
+  await admin.getByLabel('Title', { exact: true }).fill('Address kept');
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  const id = new URL(admin.url()).pathname.split('/').pop()!;
+  const saved = (await site.db.prepare('SELECT slug, updated_at FROM posts WHERE id = ?').bind(id).first<Record<string, string>>())!;
+  await admin.getByLabel('Title', { exact: true }).fill('Address kept, retitled');
+  await expect.poll(() => backups(admin, `post/${id}`)).toHaveLength(1);
+
+  // Another tab saves and publishes before this one does.
+  await api(admin.request, site.url, 'PUT', `/api/admin/posts/${id}`, {
+    title: 'Address kept',
+    slug: saved.slug,
+    content: [paragraph('Published elsewhere.')],
+    action: 'publish',
+    base_updated_at: saved.updated_at,
+  });
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await admin.reload();
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  const conflict = admin.getByRole('alert').filter({ hasText: 'older version' });
+  await expect(conflict).toBeVisible();
+  await expect(admin.getByLabel('Slug')).toHaveValue(saved.slug);
+
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect(conflict).toBeHidden();
+  await expect(admin.getByRole('alert')).toHaveCount(0);
+  expect(await site.db.prepare('SELECT title, slug, status FROM posts WHERE id = ?').bind(id).first()).toEqual({
+    title: 'Address kept, retitled',
+    slug: saved.slug,
+    status: 'published',
+  });
+});

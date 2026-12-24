@@ -60,7 +60,7 @@ Local D1 and R2 live in `.cloudflare/state`; delete that folder to start over.
 
 **Revisions.** A revision is added when the title or body changes, and when a post goes live. Autosaves less than 10 minutes apart update one revision instead of adding many. History shows 50 versions per page. Restoring adds a new revision; it does not change the slug, excerpt, tags, cover or status, and on a live post it asks first. The server checks again at that moment, so a post that went live after the page opened still asks.
 
-**Conflicts.** Each save sends the `updated_at` it started from, and the database only accepts it if that is still current (posts, projects and the profile). Otherwise the editor offers to overwrite, to save your version as a new draft, or to load the saved one. Nothing is overwritten silently by another tab or device.
+**Conflicts.** Each save sends the `updated_at` it started from, and the database only accepts it if that is still current (posts, projects and the profile). Otherwise the editor offers to overwrite, to save your version as a new draft, or to load the saved one. If the newer version is published or scheduled, the editor shows that status and asks before overwriting it. Nothing is overwritten silently by another tab or device.
 
 **Slugs.** New posts get a slug from the title, cut at a word, up to 80 characters including any `-2` suffix, and never an old address of another post; the seeded posts keep their dated slugs so their URLs stay put. When a live post's slug changes, the old one redirects (301).
 

@@ -37,6 +37,8 @@ interface Draft {
   content: unknown[];
 }
 
+const LIVE_WARNING = 'This project is live. Overwriting puts your edits in front of readers now. Continue?';
+
 const backupDocument = (id: string | undefined) => `project/${id ?? 'new'}`;
 
 export default function ProjectEditor({ project: initial }: { project: Project | null }) {
@@ -47,6 +49,8 @@ export default function ProjectEditor({ project: initial }: { project: Project |
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
+  // After a conflict shows the newer version, the version these edits were made on, until the author chooses.
+  const [behind, setBehind] = useState<string | null>(null);
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
   const editsRef = useRef(0);
@@ -64,7 +68,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
       markEdited();
     },
     saved: project,
-    base: project?.updated_at ?? '',
+    base: behind ?? project?.updated_at ?? '',
     dirty,
     version: edits,
   });
@@ -91,6 +95,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
     setSaving(true);
     const editsAtStart = editsRef.current;
     const sentSlug = form.slug;
+    const base = stale?.base ?? behind ?? project?.updated_at;
     try {
       const saved = await send<Project>(project ? 'PUT' : 'POST', `/api/admin/projects${project ? `/${project.id}` : ''}`, {
         ...form,
@@ -98,7 +103,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         sort_order: Number(form.sort_order),
         content: content.current,
         status: nextStatus,
-        base_updated_at: overwrite ? (stale ? stale.current?.updated_at : problem?.current?.updated_at) : (stale?.base ?? project?.updated_at),
+        base_updated_at: overwrite ? (stale ? stale.current?.updated_at : problem?.current?.updated_at) : base,
       });
       const unchanged = editsAtStart === editsRef.current;
       if (!project) history.replaceState(null, '', `/admin/projects/${saved.id}`);
@@ -107,16 +112,30 @@ export default function ProjectEditor({ project: initial }: { project: Project |
       if (latestForm.current.slug === sentSlug) setForm((current) => ({ ...current, slug: saved.slug }));
       setSavedEdits(editsAtStart);
       // Only the overwrite itself settles a recovery conflict; an earlier save finishing late must not.
-      if (overwrite) recovery.resolve();
+      if (overwrite) {
+        recovery.resolve();
+        setBehind(null);
+      }
       // Only this editor's own copy goes; other tabs keep theirs. A new project's copy moves to its id.
       if (unchanged || !project) clearBackup(key);
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
       const failure = toProblem(error);
-      if (stale && failure.kind === 'conflict') {
-        recovery.updateStale(failure.current);
+      if (failure.kind === 'conflict') {
+        // Show the project as it is now, published perhaps, so overwriting is a choice about that.
         setProject(failure.current);
+        if (stale) recovery.updateStale(failure.current);
+        else {
+          setBehind(base ?? null);
+          const live = failure.current.status === 'published';
+          setProblem({
+            ...failure,
+            text: live ? `${failure.text} It is now published: overwriting changes what readers see now.` : failure.text,
+            // A plain save keeps whatever status the newer version has; Publish and Unpublish are kept as asked.
+            action: nextStatus === status ? 'save' : nextStatus,
+          });
+        }
       } else setProblem({ ...failure, action: nextStatus });
     } finally {
       setSaving(false);
@@ -143,6 +162,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
     setEditorDoc((doc) => ({ key: doc.key + 1, json: current.content_json }));
     setSavedEdits(editsRef.current);
     recovery.resolve();
+    setBehind(null);
     clearBackup(key);
     setProblem(null);
     setNotice('Loaded the latest saved version');
@@ -189,7 +209,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
             }}
             saving={saving}
             onOverwrite={() => {
-              if (stale.current!.status === 'published' && !confirm('This project is live. Overwriting puts your recovered edits in front of readers now. Continue?')) return;
+              if (stale.current!.status === 'published' && !confirm(LIVE_WARNING)) return;
               void save(stale.current!.status, { overwrite: true });
             }}
             onLoadTheirs={() => loadTheirs(stale.current!)}
@@ -199,7 +219,11 @@ export default function ProjectEditor({ project: initial }: { project: Project |
           <ProblemBar
             problem={problem}
             saving={saving}
-            onOverwrite={() => void save((problem.action as Project['status']) ?? status, { overwrite: true })}
+            onOverwrite={() => {
+              const next = problem.action === 'save' || !problem.action ? status : (problem.action as Project['status']);
+              if (status === 'published' && next === 'published' && !confirm(LIVE_WARNING)) return;
+              void save(next, { overwrite: true });
+            }}
             onLoadTheirs={() => loadTheirs(problem.current as Project)}
           />
         )}

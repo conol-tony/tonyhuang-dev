@@ -92,8 +92,11 @@ const staleText = (movedOn: boolean | undefined, status: string) =>
       ? 'It was saved again elsewhere while you were choosing. Choose again which to keep.'
       : `It was saved again elsewhere while you were choosing, and is now ${status}: overwriting changes what readers ${status === 'published' ? 'see now' : 'will see'}. Choose again which to keep.`;
 
-const liveWarning = (status: string) =>
-  `This post is ${status === 'published' ? 'live' : 'scheduled'}. Overwriting puts your recovered edits ${status === 'published' ? 'in front of readers now' : 'live when it goes out'}. Continue?`;
+const liveWarning = (status: string, edits = 'your recovered edits') =>
+  `This post is ${status === 'published' ? 'live' : 'scheduled'}. Overwriting puts ${edits} ${status === 'published' ? 'in front of readers now' : 'live when it goes out'}. Continue?`;
+
+const conflictText = (text: string, status: string) =>
+  status === 'draft' ? text : `${text} It is now ${status}: overwriting changes what readers ${status === 'published' ? 'see now' : 'will see'}.`;
 
 export default function PostEditor({ post: initial }: { post: Post | null }) {
   const [post, setPost] = useState(initial);
@@ -107,6 +110,8 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   // The slug the server gave the title it was sent with; shown until the title changes again.
   const [confirmedSlug, setConfirmedSlug] = useState(() => confirmedFor(initial));
   const [staleNote, setStaleNote] = useState('');
+  // After a conflict shows the newer version, the version these edits were made on, until the author chooses.
+  const [behind, setBehind] = useState<string | null>(null);
 
   // Edits are counted so that typing during a save still leaves the post marked unsaved.
   const [edits, setEdits] = useState(0);
@@ -136,11 +141,17 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       markEdited();
     },
     saved: post,
-    base: post?.updated_at ?? '',
+    base: behind ?? post?.updated_at ?? '',
     dirty,
     version: edits,
   });
   const { key, stale } = recovery;
+  // Edits that followed the title meet a version that is out: its address stays put.
+  useEffect(() => {
+    if (!autoSlug || status === 'draft' || !post) return;
+    setAutoSlug(false);
+    setForm((current) => ({ ...current, slug: post.slug }));
+  }, [autoSlug, status, post]);
   // Read after an awaited save, when this render's values are out of date.
   const latest = useRef({ form, scheduledFor, autoSlug });
   latest.current = { form, scheduledFor, autoSlug };
@@ -213,6 +224,8 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     setSaving(true);
     const editsAtStart = editsRef.current;
     const sent = { title: form.title, slug: form.slug, scheduledFor, autoSlug };
+    // A pending conflict keeps the older base, so the server refuses even a save that slips past the checks here.
+    const base = stale?.base ?? behind ?? post?.updated_at;
     try {
       const saved = await send<Post>(post ? 'PUT' : 'POST', `/api/admin/posts${post ? `/${post.id}` : ''}`, {
         ...form,
@@ -227,8 +240,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
               ? fromLocalInput(scheduledFor)
               : post.scheduled_for
             : null,
-        // A pending recovery conflict keeps the older base, so the server refuses even a save that slips past the checks here.
-        base_updated_at: overwrite ? (stale ? stale.current?.updated_at : problem?.current?.updated_at) : (stale?.base ?? post?.updated_at),
+        base_updated_at: overwrite ? (stale ? stale.current?.updated_at : problem?.current?.updated_at) : base,
       });
       const unchanged = editsAtStart === editsRef.current;
       if (!post) history.replaceState(null, '', `/admin/posts/${saved.id}`);
@@ -246,6 +258,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       if (overwrite) {
         recovery.resolve();
         setStaleNote('');
+        setBehind(null);
       }
       // Only this editor's own copy goes; other tabs keep theirs. A new post's copy moves to its id.
       if (unchanged || !post) clearBackup(key);
@@ -256,12 +269,21 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       setNotice(action === 'schedule' && saved.scheduled_for ? `Scheduled for ${formatLocal(saved.scheduled_for)}` : DONE[action]);
     } catch (error) {
       const failure = toProblem(error);
-      // Saved again elsewhere while choosing: the choice now applies to that newer version.
-      if (stale && failure.kind === 'conflict') {
-        recovery.updateStale(failure.current);
-        // Show the post as it is now, published perhaps, so the next overwrite is a choice about that.
-        setPost(failure.current);
-        setStaleNote('');
+      if (failure.kind === 'conflict') {
+        const current = failure.current as Post;
+        // Show the post as it is now, published perhaps, so overwriting is a choice about that.
+        setPost(current);
+        if (current.scheduled_for && latest.current.scheduledFor === toLocalInput(post?.scheduled_for ?? null)) {
+          setScheduledFor(toLocalInput(current.scheduled_for));
+        }
+        // Saved again elsewhere while choosing: the choice now applies to that newer version.
+        if (stale) {
+          recovery.updateStale(current);
+          setStaleNote('');
+        } else {
+          setBehind(base ?? null);
+          setProblem({ ...failure, text: conflictText(failure.text, effectiveStatus(current, new Date().toISOString())), action });
+        }
       } else setProblem({ ...failure, action });
     } finally {
       busy.current = false;
@@ -327,6 +349,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     firstUnsavedAt.current = null;
     recovery.resolve();
     setStaleNote('');
+    setBehind(null);
     clearBackup(key);
     setProblem(null);
     setNotice('Loaded the latest saved version');
@@ -390,7 +413,11 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
             problem={problem}
             saving={saving}
             retrying={status === 'draft'}
-            onOverwrite={() => void save(problem.action === 'autosave' || !problem.action ? 'save' : (problem.action as PostAction), { overwrite: true })}
+            onOverwrite={() => {
+              const action = problem.action === 'autosave' || !problem.action ? 'save' : (problem.action as PostAction);
+              if (status !== 'draft' && action !== 'unpublish' && !confirm(liveWarning(status, 'your edits'))) return;
+              void save(action, { overwrite: true });
+            }}
             onCopy={() => void copyAsDraft()}
             copyLabel="Save mine as a new draft"
             onLoadTheirs={() => loadTheirs(problem.current as Post)}
