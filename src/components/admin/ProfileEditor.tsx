@@ -7,17 +7,14 @@ import {
   ProblemBar,
   RecoveryBar,
   STALE_BACKUP,
+  STALE_BLOCKED,
   UploadStatus,
   UrlField,
-  adoptBackup,
   clearBackup,
   normalizeUrl,
-  recoverable,
   toProblem,
-  useBackup,
-  useBackupKey,
   useLeaveWarning,
-  type Backup,
+  useRecovery,
   type Problem,
 } from './fields';
 
@@ -42,20 +39,29 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [recovery, setRecovery] = useState(() =>
-    recoverable<Draft>('profile', (value) => JSON.stringify(value.form) === JSON.stringify(formOf(initial)) && JSON.stringify(value.bio) === initial.bio_json),
-  );
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
   const editsRef = useRef(0);
   const [photoMessage, setPhotoMessage] = useState('');
   const uploads = useUploads();
   const dirty = edits !== savedEdits;
-  const key = useBackupKey('profile');
-  // Set while recovered edits from an older version await a decision.
-  const staleBase = useRef<string | null>(null);
   useLeaveWarning(dirty);
-  useBackup<Draft>(key, () => ({ value: { form, bio: bio.current }, base: staleBase.current ?? profile.updated_at }), edits, dirty);
+  const recovery = useRecovery<Draft, Profile>({
+    document: 'profile',
+    read: () => ({ form, bio: bio.current }),
+    same: (value) => JSON.stringify(value.form) === JSON.stringify(formOf(profile)) && JSON.stringify(value.bio) === profile.bio_json,
+    apply: (value) => {
+      setForm(value.form);
+      bio.current = value.bio;
+      setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(value.bio) }));
+      markEdited();
+    },
+    saved: profile,
+    base: profile.updated_at,
+    dirty,
+    version: edits,
+  });
+  const { key, stale } = recovery;
 
   const markEdited = () => {
     editsRef.current += 1;
@@ -72,23 +78,27 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
 
   const save = async ({ overwrite = false } = {}) => {
     if (uploads.pending) return;
+    // Only "Overwrite with mine" may replace what was saved after the recovered edits were made.
+    if (stale && !overwrite) return;
     setSaving(true);
     const editsAtStart = editsRef.current;
     try {
       const saved = await send<Profile>('PUT', '/api/admin/profile', {
         ...form,
         bio: bio.current,
-        base_updated_at: overwrite ? problem?.current?.updated_at : (staleBase.current ?? profile.updated_at),
+        base_updated_at: overwrite ? (stale ? stale.current.updated_at : problem?.current?.updated_at) : (stale?.base ?? profile.updated_at),
       });
       setProfile(saved);
       setSavedEdits(editsAtStart);
-      staleBase.current = null;
+      recovery.resolve();
       // Only this editor's own copy goes; other tabs keep theirs.
       if (editsAtStart === editsRef.current) clearBackup(key);
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
-      setProblem(toProblem(error));
+      const failure = toProblem(error);
+      if (stale && failure.kind === 'conflict') recovery.updateStale(failure.current);
+      else setProblem(failure);
     } finally {
       setSaving(false);
     }
@@ -105,55 +115,53 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
     }
   };
 
+  const loadTheirs = (current: Profile) => {
+    setProfile(current);
+    setForm(formOf(current));
+    bio.current = JSON.parse(current.bio_json);
+    setEditorDoc((doc) => ({ key: doc.key + 1, json: current.bio_json }));
+    setSavedEdits(editsRef.current);
+    recovery.resolve();
+    clearBackup(key);
+    setProblem(null);
+    setNotice('Loaded the latest saved version');
+  };
+
   return (
     <div className="editor">
       <div className="toolbar">
         <div className="row status-row">
           <h1>Profile</h1>
           <span className="hint" role="status">
-            {saving ? 'Saving…' : dirty ? 'Unsaved changes' : notice}
+            {saving ? 'Saving…' : stale ? STALE_BLOCKED : dirty ? 'Unsaved changes' : notice}
           </span>
           <UploadStatus />
         </div>
-        <button className="button primary" disabled={saving || uploads.pending > 0} onClick={() => void save()}>
+        <button className="button primary" disabled={saving || uploads.pending > 0 || !!stale} onClick={() => void save()}>
           Save
         </button>
         <RecoveryBar
-          backups={recovery}
-          onRestore={(backup: Backup<Draft>) => {
-            const stale = adoptBackup(backup, key, profile.updated_at);
-            setForm(backup.value.form);
-            bio.current = backup.value.bio;
-            setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(backup.value.bio) }));
-            setRecovery([]);
-            markEdited();
-            if (stale) {
-              staleBase.current = backup.base;
-              setProblem({ text: STALE_BACKUP, kind: 'conflict', current: profile });
-            }
+          backups={recovery.backups}
+          describe={(value) => value.form.name}
+          onRestore={(backup) => {
+            if (recovery.restore(backup)) setProblem(null);
           }}
-          onDiscard={(backup) => {
-            clearBackup(backup.key);
-            setRecovery((list) => list.filter((other) => other.key !== backup.key));
-          }}
+          onDiscard={recovery.discard}
         />
+        {stale && (
+          <ProblemBar
+            problem={{ text: STALE_BACKUP, kind: 'conflict', current: stale.current }}
+            saving={saving}
+            onOverwrite={() => void save({ overwrite: true })}
+            onLoadTheirs={() => loadTheirs(stale.current)}
+          />
+        )}
         {problem && (
           <ProblemBar
             problem={problem}
             saving={saving}
             onOverwrite={() => void save({ overwrite: true })}
-            onLoadTheirs={() => {
-              const current = problem.current as Profile;
-              setProfile(current);
-              setForm(formOf(current));
-              bio.current = JSON.parse(current.bio_json);
-              setEditorDoc((doc) => ({ key: doc.key + 1, json: current.bio_json }));
-              setSavedEdits(editsRef.current);
-              staleBase.current = null;
-              clearBackup(key);
-              setProblem(null);
-              setNotice('Loaded the latest saved version');
-            }}
+            onLoadTheirs={() => loadTheirs(problem.current as Profile)}
           />
         )}
       </div>

@@ -11,18 +11,15 @@ import {
   ProblemBar,
   RecoveryBar,
   STALE_BACKUP,
+  STALE_BLOCKED,
   UploadStatus,
-  adoptBackup,
   clearBackup,
   parseTags,
-  recoverable,
   toProblem,
-  useBackup,
-  useBackupKey,
+  useRecovery,
   useLeaveWarning,
   useNow,
   type Alt,
-  type Backup,
   type Problem,
 } from './fields';
 
@@ -69,6 +66,7 @@ const formOf = (post: Post | null): Form => ({
 
 const backupDocument = (id: string | undefined) => `post/${id ?? 'new'}`;
 const followsTitle = (post: Post | null) => !post || /^untitled(-\d+)?$/.test(post.slug);
+const confirmedFor = (post: Post | null) => (post && followsTitle(post) ? { title: formOf(post).title, slug: post.slug } : null);
 
 /** A UTC timestamp as the value of a datetime-local input, in the browser's time zone. */
 function toLocalInput(iso: string | null): string {
@@ -96,15 +94,9 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [recovery, setRecovery] = useState(() =>
-    recoverable<Draft>(
-      backupDocument(initial?.id),
-      (value) =>
-        JSON.stringify(value.form) === JSON.stringify(formOf(initial)) &&
-        JSON.stringify(value.content) === (initial?.content_json ?? '[]') &&
-        value.scheduledFor === toLocalInput(initial?.scheduled_for ?? null),
-    ),
-  );
+  // The slug the server gave the title it was sent with; shown until the title changes again.
+  const [confirmedSlug, setConfirmedSlug] = useState(() => confirmedFor(initial));
+  const [staleNote, setStaleNote] = useState('');
 
   // Edits are counted so that typing during a save still leaves the post marked unsaved.
   const [edits, setEdits] = useState(0);
@@ -121,16 +113,24 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   // A scheduled post is live from its time on, even if the page was opened before.
   const status = post ? effectiveStatus(post, new Date(now).toISOString()) : 'draft';
   const dirty = edits !== savedEdits;
-  const key = useBackupKey(backupDocument(post?.id));
   useLeaveWarning(dirty);
-  // Set while recovered edits from an older version await a decision, so a crash now does not hide that.
-  const staleBase = useRef<string | null>(null);
-  useBackup<Draft>(
-    key,
-    () => ({ value: { form, content: content.current, scheduledFor, autoSlug }, base: staleBase.current ?? post?.updated_at ?? '' }),
-    edits,
+  const recovery = useRecovery<Draft, Post | null>({
+    document: backupDocument(post?.id),
+    read: () => ({ form, content: content.current, scheduledFor, autoSlug }),
+    same: (value) =>
+      JSON.stringify(value.form) === JSON.stringify(formOf(post)) &&
+      JSON.stringify(value.content) === (post?.content_json ?? '[]') &&
+      value.scheduledFor === toLocalInput(post?.scheduled_for ?? null),
+    apply: (value) => {
+      load(post, value);
+      markEdited();
+    },
+    saved: post,
+    base: post?.updated_at ?? '',
     dirty,
-  );
+    version: edits,
+  });
+  const { key, stale } = recovery;
   // Read after an awaited save, when this render's values are out of date.
   const latest = useRef({ form, scheduledFor, autoSlug });
   latest.current = { form, scheduledFor, autoSlug };
@@ -155,16 +155,24 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     setEditorDoc((current) => ({ key: current.key + 1, json: JSON.stringify(content.current) }));
     setScheduledFor(values?.scheduledFor ?? toLocalInput(next?.scheduled_for ?? null));
     setAutoSlug(values?.autoSlug ?? followsTitle(next));
+    setConfirmedSlug(confirmedFor(next));
   };
 
+  // The server shortens slugs and adds -2, -3… when one is taken, so the slug it gave a title is the truth.
   const titleSlug = slugify(form.title);
-  // The server adds -2, -3… when a slug is taken (shortening long slugs to fit), so once saved, the stored slug is the truth.
-  const savedSlugFollowsTitle = !!post && !!titleSlug && slugMatchesTitle(post.slug, titleSlug);
-  const shownSlug = autoSlug ? (savedSlugFollowsTitle ? post!.slug : titleSlug || form.slug) : form.slug;
-  const slugPending = autoSlug && (!post || !savedSlugFollowsTitle);
+  const confirmed =
+    confirmedSlug && confirmedSlug.title === form.title
+      ? confirmedSlug.slug
+      : post && titleSlug && slugMatchesTitle(post.slug, titleSlug)
+        ? post.slug
+        : null;
+  const shownSlug = autoSlug ? (confirmed ?? (titleSlug || form.slug)) : form.slug;
+  const slugPending = autoSlug && confirmed === null;
 
   const save = async (action: PostAction, { overwrite = false } = {}) => {
     if (busy.current) return;
+    // Only "Overwrite with mine" may replace what was saved after the recovered edits were made.
+    if (stale && !overwrite) return;
     if (uploads.pending) {
       setProblem({ text: 'Wait for the image upload to finish.', kind: 'invalid' });
       return;
@@ -193,7 +201,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     busy.current = true;
     setSaving(true);
     const editsAtStart = editsRef.current;
-    const sent = { slug: form.slug, scheduledFor, autoSlug };
+    const sent = { title: form.title, slug: form.slug, scheduledFor, autoSlug };
     try {
       const saved = await send<Post>(post ? 'PUT' : 'POST', `/api/admin/posts${post ? `/${post.id}` : ''}`, {
         ...form,
@@ -208,7 +216,8 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
               ? fromLocalInput(scheduledFor)
               : post.scheduled_for
             : null,
-        base_updated_at: overwrite ? problem?.current?.updated_at : (staleBase.current ?? post?.updated_at),
+        // A pending recovery conflict keeps the older base, so the server refuses even a save that slips past the checks here.
+        base_updated_at: overwrite ? (stale ? stale.current?.updated_at : problem?.current?.updated_at) : (stale?.base ?? post?.updated_at),
       });
       const unchanged = editsAtStart === editsRef.current;
       if (!post) history.replaceState(null, '', `/admin/posts/${saved.id}`);
@@ -218,10 +227,12 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       const slugUntouched = now.form.slug === sent.slug && now.autoSlug === sent.autoSlug;
       // A public URL should stay put, whatever happens to the title later.
       if (saved.status !== 'draft' && slugUntouched) setAutoSlug(false);
+      if (sent.autoSlug) setConfirmedSlug({ title: sent.title, slug: saved.slug });
       if (slugUntouched) setForm((current) => ({ ...current, slug: saved.slug }));
       if (saved.scheduled_for && now.scheduledFor === sent.scheduledFor) setScheduledFor(toLocalInput(saved.scheduled_for));
       setSavedEdits(editsAtStart);
-      staleBase.current = null;
+      recovery.resolve();
+      setStaleNote('');
       // Only this editor's own copy goes; other tabs keep theirs. A new post's copy moves to its id.
       if (unchanged || !post) clearBackup(key);
       if (unchanged) {
@@ -230,7 +241,10 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       setProblem(null);
       setNotice(action === 'schedule' && saved.scheduled_for ? `Scheduled for ${formatLocal(saved.scheduled_for)}` : DONE[action]);
     } catch (error) {
-      setProblem({ ...toProblem(error), action });
+      const failure = toProblem(error);
+      // Saved again elsewhere while choosing: the choice now applies to that newer version.
+      if (stale && failure.kind === 'conflict') recovery.updateStale(failure.current);
+      else setProblem({ ...failure, action });
     } finally {
       busy.current = false;
       setSaving(false);
@@ -241,13 +255,13 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
 
   // Drafts only: autosaving a published post would put half-finished sentences live.
   useEffect(() => {
-    if (!dirty || saving || status !== 'draft' || uploads.pending) return;
+    if (!dirty || saving || status !== 'draft' || uploads.pending || stale) return;
     if (problem && problem.kind !== 'transient') return;
     const waited = Date.now() - (firstUnsavedAt.current ?? Date.now());
     const delay = problem ? RETRY_MS : Math.min(AUTOSAVE_MS, Math.max(0, AUTOSAVE_MAX_WAIT_MS - waited));
     const timer = setTimeout(() => void saveRef.current('autosave'), delay);
     return () => clearTimeout(timer);
-  }, [edits, dirty, saving, status, problem, uploads.pending]);
+  }, [edits, dirty, saving, status, problem, uploads.pending, stale]);
 
   // After signing in again in another tab, coming back here saves a draft straight away.
   useEffect(() => {
@@ -266,7 +280,9 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
         tags: parseTags(form.tags),
         content: content.current,
       });
-      setProblem((current) => current && { ...current, text: `Your version is saved as a new draft: “${copy.title}”. Open it from Posts.` });
+      const text = `Your version is saved as a new draft: “${copy.title}”. Open it from Posts.`;
+      if (stale) setStaleNote(text);
+      else setProblem((current) => current && { ...current, text });
     } catch (error) {
       setProblem(toProblem(error));
     }
@@ -285,7 +301,18 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     }
   };
 
-  const blocked = saving || uploads.pending > 0;
+  const blocked = saving || uploads.pending > 0 || !!stale;
+  const loadTheirs = (current: Post) => {
+    setPost(current);
+    load(current, null);
+    setSavedEdits(editsRef.current);
+    firstUnsavedAt.current = null;
+    recovery.resolve();
+    setStaleNote('');
+    clearBackup(key);
+    setProblem(null);
+    setNotice('Loaded the latest saved version');
+  };
   // The input holds whole minutes; the stored time may have seconds.
   const scheduleMoved = status === 'scheduled' && !!post?.scheduled_for && scheduledFor !== toLocalInput(post.scheduled_for);
 
@@ -295,7 +322,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
         <div className="row status-row">
           <span className={`badge ${status}`}>{status}</span>
           <span className="hint" role="status">
-            {saving ? 'Saving…' : dirty ? 'Unsaved changes' : notice}
+            {saving ? 'Saving…' : stale ? STALE_BLOCKED : dirty ? 'Unsaved changes' : notice}
           </span>
           <UploadStatus />
         </div>
@@ -319,22 +346,23 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
           )}
         </div>
         <RecoveryBar
-          backups={recovery}
-          onRestore={(backup: Backup<Draft>) => {
-            const stale = adoptBackup(backup, key, post?.updated_at ?? '');
-            load(post, backup.value);
-            setRecovery([]);
-            markEdited();
-            if (stale) {
-              staleBase.current = backup.base;
-              setProblem({ text: STALE_BACKUP, kind: 'conflict', current: post });
-            }
+          backups={recovery.backups}
+          describe={(value) => value.form.title}
+          onRestore={(backup) => {
+            if (recovery.restore(backup)) setProblem(null);
           }}
-          onDiscard={(backup) => {
-            clearBackup(backup.key);
-            setRecovery((list) => list.filter((other) => other.key !== backup.key));
-          }}
+          onDiscard={recovery.discard}
         />
+        {stale?.current && (
+          <ProblemBar
+            problem={{ text: staleNote || STALE_BACKUP, kind: 'conflict', current: stale.current }}
+            saving={saving}
+            onOverwrite={() => void save('save', { overwrite: true })}
+            onCopy={() => void copyAsDraft()}
+            copyLabel="Save mine as a new draft"
+            onLoadTheirs={() => loadTheirs(stale.current!)}
+          />
+        )}
         {problem && (
           <ProblemBar
             problem={problem}
@@ -343,17 +371,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
             onOverwrite={() => void save(problem.action === 'autosave' || !problem.action ? 'save' : (problem.action as PostAction), { overwrite: true })}
             onCopy={() => void copyAsDraft()}
             copyLabel="Save mine as a new draft"
-            onLoadTheirs={() => {
-              const current = problem.current as Post;
-              setPost(current);
-              load(current, null);
-              setSavedEdits(editsRef.current);
-              firstUnsavedAt.current = null;
-              staleBase.current = null;
-              clearBackup(key);
-              setProblem(null);
-              setNotice('Loaded the latest saved version');
-            }}
+            onLoadTheirs={() => loadTheirs(problem.current as Post)}
           />
         )}
       </div>

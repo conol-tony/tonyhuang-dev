@@ -275,12 +275,12 @@ test('recovered edits made on an older version ask before replacing newer work',
   const problem = reopened.getByRole('alert').filter({ hasText: 'older version' });
   await expect(problem).toBeVisible();
 
-  // No autosave while the choice is open, and pressing Save draft still gets a conflict instead of overwriting.
+  // No autosave and no ordinary save while the choice is open.
+  await expect(reopened.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+  await expect(reopened.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
+  await expect(reopened.getByRole('status').filter({ hasText: 'Choose which version to keep' })).toBeVisible();
   await reopened.waitForTimeout(12_000);
   const title = async () => (await site.db.prepare('SELECT title FROM posts WHERE id = ?').bind(post.id).first<{ title: string }>())!.title;
-  expect(await title()).toBe('Newer title');
-  await reopened.getByRole('button', { name: 'Save draft' }).click();
-  await expect(reopened.getByRole('alert')).toContainText(/changed/i);
   expect(await title()).toBe('Newer title');
 
   reopened.once('dialog', (dialog) => void dialog.accept());
@@ -362,3 +362,200 @@ test('a duplicate long title shows its shortened -2 slug after saving', async ({
   await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   await expect(admin.getByLabel('Slug')).toHaveValue(`${'z'.repeat(78)}-2`);
 });
+
+interface PostDraft {
+  title?: string;
+  excerpt?: string;
+  slug?: string;
+}
+
+/** Puts an unsaved copy of a post in this browser, as a crashed or other tab would leave it. */
+async function plant(page: Page, document: string, base: string, draft: PostDraft, id: string = crypto.randomUUID()) {
+  const key = `${PREFIX}${document}/${id}`;
+  const value = {
+    form: { title: draft.title ?? '', slug: draft.slug ?? '', excerpt: draft.excerpt ?? '', tags: '', cover_url: '', cover_alt: null },
+    content: [paragraph('Planted body.')],
+    scheduledFor: '',
+    autoSlug: !draft.slug,
+  };
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, JSON.stringify({ value, base, savedAt: new Date().toISOString() })]);
+  return key;
+}
+
+const row = (site: { db: D1Database }, id: string) =>
+  site.db.prepare('SELECT title, excerpt, cover_url, updated_at FROM posts WHERE id = ?').bind(id).first<Record<string, string>>();
+
+test('an open recovery conflict blocks every ordinary save, and a validation error does not lift it', async ({ admin, site, createPost }) => {
+  const post = await createPost({ title: 'Saved title' });
+  const newer = await api<SavedPost>(admin.request, site.url, 'PUT', `/api/admin/posts/${post.id}`, {
+    title: 'Saved title',
+    slug: post.slug,
+    content: [paragraph('A newer paragraph.')],
+    base_updated_at: post.updated_at,
+  });
+  await admin.goto('/admin');
+  await plant(admin, `post/${post.id}`, post.updated_at, { title: 'Old tab title', slug: post.slug });
+  await admin.goto(`/admin/posts/${post.id}`);
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  const conflict = admin.getByRole('alert').filter({ hasText: 'older version' });
+  await expect(conflict).toBeVisible();
+  for (const name of ['Save draft', 'Publish', 'Schedule']) await expect(admin.getByRole('button', { name, exact: true })).toBeDisabled();
+
+  // A server-side validation error from the explicit overwrite leaves the conflict in place…
+  await admin.getByLabel('Cover image').fill('not a url');
+  await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect(admin.getByRole('alert').filter({ hasText: 'cover image URL' })).toBeVisible();
+  await expect(conflict).toBeVisible();
+  // …and fixing it does not start autosave.
+  await admin.getByLabel('Cover image').fill('https://example.com/cover.jpg');
+  await admin.waitForTimeout(12_000);
+  expect(await row(site, post.id)).toMatchObject({ title: 'Saved title', cover_url: null, updated_at: newer.updated_at });
+  await expect(conflict).toBeVisible();
+
+  // Only the explicit choice writes.
+  await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect(conflict).toBeHidden();
+  expect(await row(site, post.id)).toMatchObject({ title: 'Old tab title', cover_url: 'https://example.com/cover.jpg' });
+});
+
+test('the project and profile editors block saving while a recovery conflict is open', async ({ admin, site }) => {
+  const project = await api<{ id: string; updated_at: string; title: string }>(admin.request, site.url, 'POST', '/api/admin/projects', {
+    title: 'Live project',
+    status: 'published',
+    content: [],
+  });
+  await api(admin.request, site.url, 'PUT', `/api/admin/projects/${project.id}`, {
+    title: 'Live project, renamed',
+    status: 'published',
+    content: [],
+    base_updated_at: project.updated_at,
+  });
+  await admin.goto('/admin');
+  const form = { title: 'Old project tab', slug: '', summary: '', url: '', repo_url: '', image_url: '', image_alt: null, tags: '', sort_order: '0' };
+  await admin.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [`${PREFIX}project/${project.id}/x`, JSON.stringify({ value: { form, content: [] }, base: project.updated_at, savedAt: new Date().toISOString() })],
+  );
+  await admin.goto(`/admin/projects/${project.id}`);
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByRole('alert').filter({ hasText: 'older version' })).toBeVisible();
+  await expect(admin.getByRole('button', { name: 'Update' })).toBeDisabled();
+  await expect(admin.getByRole('button', { name: 'Unpublish' })).toBeDisabled();
+
+  const stored = () => site.db.prepare('SELECT * FROM profile WHERE id = 1').first<Record<string, string>>();
+  const profile = (await stored())!;
+  const saved = await api<{ updated_at: string }>(admin.request, site.url, 'PUT', '/api/admin/profile', {
+    name: profile.name,
+    headline: 'Newer headline',
+    location: profile.location,
+    avatar_url: profile.avatar_url,
+    links: JSON.parse(profile.links),
+    bio: JSON.parse(profile.bio_json),
+    base_updated_at: profile.updated_at,
+  });
+  const stale = { name: 'Old name', headline: '', location: '', avatar_url: '', links: [] };
+  await admin.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [`${PREFIX}profile/x`, JSON.stringify({ value: { form: stale, bio: [] }, base: profile.updated_at, savedAt: new Date().toISOString() })],
+  );
+  await admin.goto('/admin/profile');
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByRole('alert').filter({ hasText: 'older version' })).toBeVisible();
+  await expect(admin.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  expect((await stored())!.updated_at).toBe(saved.updated_at);
+});
+
+test('a copy that changed after it was offered is not replaced by the old snapshot', async ({ admin, createPost }) => {
+  const post = await createPost({ title: 'Prompted' });
+  await admin.goto('/admin');
+  const key = await plant(admin, `post/${post.id}`, post.updated_at, { title: 'Older snapshot', slug: post.slug });
+  await admin.goto(`/admin/posts/${post.id}`);
+  await expect(admin.locator('.recovery')).toContainText('Older snapshot');
+
+  // The other tab writes a newer copy under the same key. A write from this page fires no storage event,
+  // so the prompt still shows the old snapshot when it is accepted.
+  await plant(admin, `post/${post.id}`, post.updated_at, { title: 'Newer snapshot', slug: post.slug }, key.split('/').pop());
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Title', { exact: true })).toHaveValue('Prompted');
+  await expect(admin.locator('.recovery')).toContainText('Newer snapshot');
+  expect(await admin.evaluate((k) => JSON.parse(localStorage.getItem(k)!).value.form.title, key)).toBe('Newer snapshot');
+
+  // Discarding is checked the same way.
+  await plant(admin, `post/${post.id}`, post.updated_at, { title: 'Newest snapshot', slug: post.slug }, key.split('/').pop());
+  await admin.getByRole('button', { name: 'Discard' }).click();
+  expect(await admin.evaluate((k) => JSON.parse(localStorage.getItem(k)!).value.form.title, key)).toBe('Newest snapshot');
+
+  // A copy written by another tab shows up in the prompt straight away.
+  const other = await admin.context().newPage();
+  await other.goto('/admin');
+  await plant(other, `post/${post.id}`, post.updated_at, { title: 'From the other tab', slug: post.slug }, key.split('/').pop());
+  await expect(admin.locator('.recovery')).toContainText('From the other tab');
+});
+
+test('bringing a copy back keeps the unsaved work it replaces', async ({ admin, createPost }) => {
+  const post = await createPost({ title: 'Two copies' });
+  await admin.goto('/admin');
+  await plant(admin, `post/${post.id}`, post.updated_at, { title: 'From another tab', slug: post.slug });
+  await admin.goto(`/admin/posts/${post.id}`);
+  await expect(admin.locator('.recovery')).toContainText('From another tab');
+  await admin.getByLabel('Title', { exact: true }).fill('Typed here');
+  await expect.poll(() => backups(admin, `post/${post.id}`)).toHaveLength(2);
+
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Title', { exact: true })).toHaveValue('From another tab');
+  await expect(admin.locator('.recovery')).toContainText('Typed here');
+  await expect.poll(() => backups(admin, `post/${post.id}`)).toHaveLength(2);
+
+  // And back again.
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Title', { exact: true })).toHaveValue('Typed here');
+  await expect(admin.locator('.recovery')).toContainText('From another tab');
+});
+
+test('a slow save that leaves newer edits restamps their copy with the saved version', async ({ admin, site, createPost }) => {
+  const post = await createPost({ title: 'Slow save' });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await admin.route(`**/api/admin/posts/${post.id}`, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await admin.goto(`/admin/posts/${post.id}`);
+  await admin.getByLabel('Title', { exact: true }).fill('Slow save, edited');
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await admin.getByLabel('Excerpt').fill('Typed while saving');
+  const copy = async () => {
+    const [key] = await backups(admin, `post/${post.id}`);
+    return key ? await admin.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key) : null;
+  };
+  await expect.poll(async () => (await copy())?.value.form.excerpt).toBe('Typed while saving');
+  expect((await copy()).base).toBe(post.updated_at);
+
+  release();
+  await expect(admin.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
+  const saved = (await row(site, post.id))!;
+  expect(saved.title).toBe('Slow save, edited');
+  await expect.poll(async () => (await copy())?.base).toBe(saved.updated_at);
+
+  // Reopening offers the excerpt without a conflict.
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await admin.reload();
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Excerpt')).toHaveValue('Typed while saving');
+  await expect(admin.getByRole('alert').filter({ hasText: 'older version' })).toHaveCount(0);
+});
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+]) {
+  test(`a maximum-length unbroken slug fits the editor at ${viewport.width}px`, async ({ admin, createPost }) => {
+    await admin.setViewportSize(viewport);
+    const post = await createPost({ title: 'Long slug', slug: `w${viewport.width}`.padEnd(80, 'q') });
+    await admin.goto(`/admin/posts/${post.id}`);
+    await expect(admin.getByLabel('Slug')).toHaveValue(`w${viewport.width}`.padEnd(80, 'q'));
+    expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    const aside = await admin.locator('aside').boundingBox();
+    expect(aside!.x + aside!.width).toBeLessThanOrEqual(viewport.width);
+  });
+}

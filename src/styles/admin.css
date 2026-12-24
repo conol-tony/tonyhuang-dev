@@ -286,6 +286,19 @@
   gap: 24px;
 }
 
+/* Same for the settings column: a long unbroken slug wraps instead of widening it. */
+.editor aside,
+.editor aside > *,
+.editor aside fieldset,
+.field,
+.field > * {
+  min-width: 0;
+}
+
+.field .hint {
+  overflow-wrap: anywhere;
+}
+
 .editor aside fieldset {
   display: grid;
   gap: 10px;

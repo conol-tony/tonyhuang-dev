@@ -9,17 +9,14 @@ import {
   ProblemBar,
   RecoveryBar,
   STALE_BACKUP,
+  STALE_BLOCKED,
   UploadStatus,
   UrlField,
-  adoptBackup,
   clearBackup,
   parseTags,
-  recoverable,
   toProblem,
-  useBackup,
-  useBackupKey,
   useLeaveWarning,
-  type Backup,
+  useRecovery,
   type Problem,
 } from './fields';
 
@@ -50,22 +47,28 @@ export default function ProjectEditor({ project: initial }: { project: Project |
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [recovery, setRecovery] = useState(() =>
-    recoverable<Draft>(
-      backupDocument(initial?.id),
-      (value) => JSON.stringify(value.form) === JSON.stringify(formOf(initial)) && JSON.stringify(value.content) === (initial?.content_json ?? '[]'),
-    ),
-  );
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
   const editsRef = useRef(0);
   const uploads = useUploads();
   const dirty = edits !== savedEdits;
-  const key = useBackupKey(backupDocument(project?.id));
-  // Set while recovered edits from an older version await a decision.
-  const staleBase = useRef<string | null>(null);
   useLeaveWarning(dirty);
-  useBackup<Draft>(key, () => ({ value: { form, content: content.current }, base: staleBase.current ?? project?.updated_at ?? '' }), edits, dirty);
+  const recovery = useRecovery<Draft, Project | null>({
+    document: backupDocument(project?.id),
+    read: () => ({ form, content: content.current }),
+    same: (value) => JSON.stringify(value.form) === JSON.stringify(formOf(project)) && JSON.stringify(value.content) === (project?.content_json ?? '[]'),
+    apply: (value) => {
+      setForm(value.form);
+      content.current = value.content;
+      setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(value.content) }));
+      markEdited();
+    },
+    saved: project,
+    base: project?.updated_at ?? '',
+    dirty,
+    version: edits,
+  });
+  const { key, stale } = recovery;
   const latestForm = useRef(form);
   latestForm.current = form;
 
@@ -83,6 +86,8 @@ export default function ProjectEditor({ project: initial }: { project: Project |
 
   const save = async (nextStatus: Project['status'], { overwrite = false } = {}) => {
     if (uploads.pending) return;
+    // Only "Overwrite with mine" may replace what was saved after the recovered edits were made.
+    if (stale && !overwrite) return;
     setSaving(true);
     const editsAtStart = editsRef.current;
     const sentSlug = form.slug;
@@ -93,7 +98,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         sort_order: Number(form.sort_order),
         content: content.current,
         status: nextStatus,
-        base_updated_at: overwrite ? problem?.current?.updated_at : (staleBase.current ?? project?.updated_at),
+        base_updated_at: overwrite ? (stale ? stale.current?.updated_at : problem?.current?.updated_at) : (stale?.base ?? project?.updated_at),
       });
       const unchanged = editsAtStart === editsRef.current;
       if (!project) history.replaceState(null, '', `/admin/projects/${saved.id}`);
@@ -101,13 +106,15 @@ export default function ProjectEditor({ project: initial }: { project: Project |
       // The stored slug replaces the one sent, unless it was edited while saving.
       if (latestForm.current.slug === sentSlug) setForm((current) => ({ ...current, slug: saved.slug }));
       setSavedEdits(editsAtStart);
-      staleBase.current = null;
+      recovery.resolve();
       // Only this editor's own copy goes; other tabs keep theirs. A new project's copy moves to its id.
       if (unchanged || !project) clearBackup(key);
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
-      setProblem({ ...toProblem(error), action: nextStatus });
+      const failure = toProblem(error);
+      if (stale && failure.kind === 'conflict') recovery.updateStale(failure.current);
+      else setProblem({ ...failure, action: nextStatus });
     } finally {
       setSaving(false);
     }
@@ -125,7 +132,18 @@ export default function ProjectEditor({ project: initial }: { project: Project |
     }
   };
 
-  const blocked = saving || uploads.pending > 0;
+  const blocked = saving || uploads.pending > 0 || !!stale;
+  const loadTheirs = (current: Project) => {
+    setProject(current);
+    setForm(formOf(current));
+    content.current = JSON.parse(current.content_json);
+    setEditorDoc((doc) => ({ key: doc.key + 1, json: current.content_json }));
+    setSavedEdits(editsRef.current);
+    recovery.resolve();
+    clearBackup(key);
+    setProblem(null);
+    setNotice('Loaded the latest saved version');
+  };
 
   return (
     <div className="editor">
@@ -133,7 +151,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         <div className="row status-row">
           <span className={`badge ${status}`}>{status}</span>
           <span className="hint" role="status">
-            {saving ? 'Saving…' : dirty ? 'Unsaved changes' : notice}
+            {saving ? 'Saving…' : stale ? STALE_BLOCKED : dirty ? 'Unsaved changes' : notice}
           </span>
           <UploadStatus />
         </div>
@@ -149,41 +167,27 @@ export default function ProjectEditor({ project: initial }: { project: Project |
           )}
         </div>
         <RecoveryBar
-          backups={recovery}
-          onRestore={(backup: Backup<Draft>) => {
-            const stale = adoptBackup(backup, key, project?.updated_at ?? '');
-            setForm(backup.value.form);
-            content.current = backup.value.content;
-            setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(backup.value.content) }));
-            setRecovery([]);
-            markEdited();
-            if (stale) {
-              staleBase.current = backup.base;
-              setProblem({ text: STALE_BACKUP, kind: 'conflict', current: project });
-            }
+          backups={recovery.backups}
+          describe={(value) => value.form.title}
+          onRestore={(backup) => {
+            if (recovery.restore(backup)) setProblem(null);
           }}
-          onDiscard={(backup) => {
-            clearBackup(backup.key);
-            setRecovery((list) => list.filter((other) => other.key !== backup.key));
-          }}
+          onDiscard={recovery.discard}
         />
+        {stale?.current && (
+          <ProblemBar
+            problem={{ text: STALE_BACKUP, kind: 'conflict', current: stale.current }}
+            saving={saving}
+            onOverwrite={() => void save(stale.current!.status, { overwrite: true })}
+            onLoadTheirs={() => loadTheirs(stale.current!)}
+          />
+        )}
         {problem && (
           <ProblemBar
             problem={problem}
             saving={saving}
             onOverwrite={() => void save((problem.action as Project['status']) ?? status, { overwrite: true })}
-            onLoadTheirs={() => {
-              const current = problem.current as Project;
-              setProject(current);
-              setForm(formOf(current));
-              content.current = JSON.parse(current.content_json);
-              setEditorDoc((doc) => ({ key: doc.key + 1, json: current.content_json }));
-              setSavedEdits(editsRef.current);
-              staleBase.current = null;
-              clearBackup(key);
-              setProblem(null);
-              setNotice('Loaded the latest saved version');
-            }}
+            onLoadTheirs={() => loadTheirs(problem.current as Project)}
           />
         )}
       </div>

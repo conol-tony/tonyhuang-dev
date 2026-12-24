@@ -267,62 +267,153 @@ export function clearBackup(key: string) {
   }
 }
 
-/** Keeps a copy of unsaved edits in localStorage, so a crash or a lost session does not lose them. */
-export function useBackup<T>(key: string, read: () => { value: T; base: string }, version: number, dirty: boolean) {
-  const latest = useRef(read);
-  latest.current = read;
-  useEffect(() => {
-    if (!dirty) return;
-    const timer = setTimeout(() => {
-      const { value, base } = latest.current();
-      writeBackup(key, value, base);
-    }, 800);
-    return () => clearTimeout(timer);
-  }, [key, version, dirty]);
+function readBackup<T>(key: string): Backup<T> | null {
+  try {
+    const backup = JSON.parse(localStorage.getItem(key) ?? 'null') as Omit<Backup<T>, 'key'> | null;
+    return backup && { ...backup, key };
+  } catch {
+    return null;
+  }
+}
+
+const sameRecord = <T,>(a: Backup<T>, b: Backup<T>) =>
+  a.savedAt === b.savedAt && a.base === b.base && JSON.stringify(a.value) === JSON.stringify(b.value);
+
+export const STALE_BACKUP = 'These edits were made on an older version, and it has been saved since. Choose which to keep.';
+export const STALE_BLOCKED = 'Choose which version to keep in the bar above before saving.';
+
+/** Recovered edits made on an older version, waiting for the author to choose. */
+export interface StaleConflict<D> {
+  /** The version the recovered edits were made on. */
+  base: string;
+  /** What is saved now; "Overwrite with mine" saves over this one. */
+  current: D;
+}
+
+interface RecoveryOptions<T, D> {
+  /** e.g. `post/<id>`, `post/new` or `profile`. */
+  document: string;
+  /** This editor's unsaved state, as stored in a copy. */
+  read: () => T;
+  /** Whether a copy holds exactly what is saved, so there is nothing to bring back. */
+  same: (value: T) => boolean;
+  /** Puts a copy into the editor. */
+  apply: (value: T) => void;
+  /** The saved document the editor is working on, and its version ('' if never saved). */
+  saved: D;
+  base: string;
+  dirty: boolean;
+  /** Changes with every edit, so the copy is rewritten. */
+  version: number;
 }
 
 /**
- * The copies worth offering when an editor opens: those that differ from what is saved.
+ * Copies of unsaved work for one editor: writes its own copy as the author types, offers the
+ * others (from crashed or other tabs), and tracks a recovered copy that was made on an older
+ * version until the author chooses. While `stale` is set nothing may save except an explicit overwrite.
+ */
+export function useRecovery<T, D>({ document, read, same, apply, saved, base, dirty, version }: RecoveryOptions<T, D>) {
+  const key = useBackupKey(document);
+  const [stale, setStale] = useState<StaleConflict<D> | null>(null);
+  // The base a copy is written with: a pending conflict keeps the older one, so it survives a crash.
+  const copyBase = stale?.base ?? base;
+  const latest = useRef({ read, same, dirty, copyBase });
+  latest.current = { read, same, dirty, copyBase };
+
+  const list = () => recoverable<T>(document, key, (value) => latest.current.same(value));
+  const [backups, setBackups] = useState(list);
+  const refresh = () => setBackups(list());
+
+  // Another tab writing or removing a copy changes what is on offer here.
+  useEffect(() => {
+    refresh();
+    const prefix = `${BACKUP_PREFIX}${document}/`;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(prefix)) refresh();
+    };
+    addEventListener('storage', onStorage);
+    return () => removeEventListener('storage', onStorage);
+  }, [document]);
+
+  // Rewritten when the base moves too: a save that leaves newer edits must not leave them marked as older.
+  useEffect(() => {
+    if (!dirty) return;
+    const timer = setTimeout(() => writeBackup(key, latest.current.read(), latest.current.copyBase), 800);
+    return () => clearTimeout(timer);
+  }, [key, version, dirty, copyBase]);
+
+  /** Brings a copy into the editor, unless it changed since it was offered. Returns whether it did. */
+  const restore = (offered: Backup<T>): boolean => {
+    const fresh = readBackup<T>(offered.key);
+    if (!fresh || !sameRecord(fresh, offered)) {
+      refresh();
+      return false;
+    }
+    // What this editor holds is kept as a copy of its own, to bring back in turn.
+    if (latest.current.dirty) writeBackup(`${BACKUP_PREFIX}${document}/${crypto.randomUUID()}`, latest.current.read(), latest.current.copyBase);
+    writeBackup(key, fresh.value, fresh.base);
+    clearBackup(fresh.key);
+    apply(fresh.value);
+    setStale(fresh.base !== base ? { base: fresh.base, current: saved } : null);
+    refresh();
+    return true;
+  };
+
+  const discard = (offered: Backup<T>) => {
+    const fresh = readBackup<T>(offered.key);
+    if (fresh && sameRecord(fresh, offered)) clearBackup(offered.key);
+    refresh();
+  };
+
+  return {
+    key,
+    backups,
+    stale,
+    restore,
+    discard,
+    /** The conflict is decided: overwritten, or the saved version loaded. */
+    resolve: () => setStale(null),
+    /** Someone saved again while the conflict was open; overwriting now means overwriting that. */
+    updateStale: (current: D) => setStale((open) => open && { ...open, current }),
+  };
+}
+
+/**
+ * The copies worth offering: those that differ from what is saved, except this editor's own.
  * `same` compares a copy's value with the saved document.
  */
-export function recoverable<T>(document: string, same: (value: T) => boolean): Backup<T>[] {
+function recoverable<T>(document: string, ownKey: string, same: (value: T) => boolean): Backup<T>[] {
   return listBackups<T>(document).filter((backup) => {
+    if (backup.key === ownKey) return false;
     if (!same(backup.value)) return true;
     clearBackup(backup.key);
     return false;
   });
 }
 
-/**
- * Takes over a copy: it becomes this editor's own, and its old key goes.
- * Returns whether it was made on an older version than `current`, which then needs a decision, not an autosave.
- */
-export function adoptBackup<T>(backup: Backup<T>, ownKey: string, current: string): boolean {
-  writeBackup(ownKey, backup.value, backup.base);
-  if (backup.key !== ownKey) clearBackup(backup.key);
-  return backup.base !== current;
-}
-
-export const STALE_BACKUP = 'These edits were made on an older version, and it has been saved since. Choose which to keep.';
-
 const formatSavedAt = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Offers to bring back edits found in this browser that were never saved, one copy at a time. */
 export function RecoveryBar<T>({
   backups,
+  describe,
   onRestore,
   onDiscard,
 }: {
   backups: Backup<T>[];
+  /** A few words that tell copies apart, such as the title. */
+  describe: (value: T) => string;
   onRestore: (backup: Backup<T>) => void;
   onDiscard: (backup: Backup<T>) => void;
 }) {
   const [backup] = backups;
   if (!backup) return null;
+  const what = describe(backup.value).trim();
   return (
     <div className="problem recovery" role="alert">
       <span>
-        This browser has edits from {formatSavedAt(backup.savedAt)} that were never saved
+        This browser has edits{what ? <> to “{what.length > 80 ? `${what.slice(0, 80)}…` : what}”</> : null} from {formatSavedAt(backup.savedAt)} that
+        were never saved
         {backups.length > 1 ? ` (and ${backups.length - 1} older ${backups.length === 2 ? 'copy' : 'copies'}, from other tabs or visits)` : ''}.
       </span>
       <span className="row">
