@@ -90,14 +90,18 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
       });
       setProfile(saved);
       setSavedEdits(editsAtStart);
-      recovery.resolve();
+      // Only the overwrite itself settles a recovery conflict; an earlier save finishing late must not.
+      if (overwrite) recovery.resolve();
       // Only this editor's own copy goes; other tabs keep theirs.
       if (editsAtStart === editsRef.current) clearBackup(key);
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
       const failure = toProblem(error);
-      if (stale && failure.kind === 'conflict') recovery.updateStale(failure.current);
+      if (stale && failure.kind === 'conflict') {
+        recovery.updateStale(failure.current);
+        setProfile(failure.current);
+      }
       else setProblem(failure);
     } finally {
       setSaving(false);
@@ -142,6 +146,7 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
         </button>
         <RecoveryBar
           backups={recovery.backups}
+          disabled={saving}
           describe={(value) => value.form.name}
           onRestore={(backup) => {
             if (recovery.restore(backup)) setProblem(null);
@@ -150,7 +155,11 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
         />
         {stale && (
           <ProblemBar
-            problem={{ text: STALE_BACKUP, kind: 'conflict', current: stale.current }}
+            problem={{
+              text: stale.movedOn ? 'It was saved again elsewhere while you were choosing. Choose again which to keep.' : STALE_BACKUP,
+              kind: 'conflict',
+              current: stale.current,
+            }}
             saving={saving}
             onOverwrite={() => void save({ overwrite: true })}
             onLoadTheirs={() => loadTheirs(stale.current)}

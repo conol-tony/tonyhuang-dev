@@ -106,15 +106,18 @@ export default function ProjectEditor({ project: initial }: { project: Project |
       // The stored slug replaces the one sent, unless it was edited while saving.
       if (latestForm.current.slug === sentSlug) setForm((current) => ({ ...current, slug: saved.slug }));
       setSavedEdits(editsAtStart);
-      recovery.resolve();
+      // Only the overwrite itself settles a recovery conflict; an earlier save finishing late must not.
+      if (overwrite) recovery.resolve();
       // Only this editor's own copy goes; other tabs keep theirs. A new project's copy moves to its id.
       if (unchanged || !project) clearBackup(key);
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
       const failure = toProblem(error);
-      if (stale && failure.kind === 'conflict') recovery.updateStale(failure.current);
-      else setProblem({ ...failure, action: nextStatus });
+      if (stale && failure.kind === 'conflict') {
+        recovery.updateStale(failure.current);
+        setProject(failure.current);
+      } else setProblem({ ...failure, action: nextStatus });
     } finally {
       setSaving(false);
     }
@@ -168,6 +171,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         </div>
         <RecoveryBar
           backups={recovery.backups}
+          disabled={saving}
           describe={(value) => value.form.title}
           onRestore={(backup) => {
             if (recovery.restore(backup)) setProblem(null);
@@ -176,9 +180,18 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         />
         {stale?.current && (
           <ProblemBar
-            problem={{ text: STALE_BACKUP, kind: 'conflict', current: stale.current }}
+            problem={{
+              text: stale.movedOn
+                ? `It was saved again elsewhere while you were choosing${stale.current.status === 'published' ? ', and is now published' : ''}. Choose again which to keep.`
+                : STALE_BACKUP,
+              kind: 'conflict',
+              current: stale.current,
+            }}
             saving={saving}
-            onOverwrite={() => void save(stale.current!.status, { overwrite: true })}
+            onOverwrite={() => {
+              if (stale.current!.status === 'published' && !confirm('This project is live. Overwriting puts your recovered edits in front of readers now. Continue?')) return;
+              void save(stale.current!.status, { overwrite: true });
+            }}
             onLoadTheirs={() => loadTheirs(stale.current!)}
           />
         )}

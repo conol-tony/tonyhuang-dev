@@ -85,6 +85,16 @@ function slugMatchesTitle(slug: string, titleSlug: string): boolean {
   return !!match && match[1] === slugify(titleSlug, MAX_SLUG - match[2].length - 1);
 }
 
+const staleText = (movedOn: boolean | undefined, status: string) =>
+  !movedOn
+    ? STALE_BACKUP
+    : status === 'draft'
+      ? 'It was saved again elsewhere while you were choosing. Choose again which to keep.'
+      : `It was saved again elsewhere while you were choosing, and is now ${status}: overwriting changes what readers ${status === 'published' ? 'see now' : 'will see'}. Choose again which to keep.`;
+
+const liveWarning = (status: string) =>
+  `This post is ${status === 'published' ? 'live' : 'scheduled'}. Overwriting puts your recovered edits ${status === 'published' ? 'in front of readers now' : 'live when it goes out'}. Continue?`;
+
 export default function PostEditor({ post: initial }: { post: Post | null }) {
   const [post, setPost] = useState(initial);
   const [form, setForm] = useState(() => formOf(initial));
@@ -163,7 +173,8 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   const confirmed =
     confirmedSlug && confirmedSlug.title === form.title
       ? confirmedSlug.slug
-      : post && titleSlug && slugMatchesTitle(post.slug, titleSlug)
+      : // A saved post opened again: its slug may be a shortened -N form of the title, as long as the title is unchanged.
+        post && titleSlug && form.title === formOf(post).title && slugMatchesTitle(post.slug, titleSlug)
         ? post.slug
         : null;
   const shownSlug = autoSlug ? (confirmed ?? (titleSlug || form.slug)) : form.slug;
@@ -231,8 +242,11 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       if (slugUntouched) setForm((current) => ({ ...current, slug: saved.slug }));
       if (saved.scheduled_for && now.scheduledFor === sent.scheduledFor) setScheduledFor(toLocalInput(saved.scheduled_for));
       setSavedEdits(editsAtStart);
-      recovery.resolve();
-      setStaleNote('');
+      // Only the overwrite itself settles a recovery conflict; an earlier save finishing late must not.
+      if (overwrite) {
+        recovery.resolve();
+        setStaleNote('');
+      }
       // Only this editor's own copy goes; other tabs keep theirs. A new post's copy moves to its id.
       if (unchanged || !post) clearBackup(key);
       if (unchanged) {
@@ -243,8 +257,12 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     } catch (error) {
       const failure = toProblem(error);
       // Saved again elsewhere while choosing: the choice now applies to that newer version.
-      if (stale && failure.kind === 'conflict') recovery.updateStale(failure.current);
-      else setProblem({ ...failure, action });
+      if (stale && failure.kind === 'conflict') {
+        recovery.updateStale(failure.current);
+        // Show the post as it is now, published perhaps, so the next overwrite is a choice about that.
+        setPost(failure.current);
+        setStaleNote('');
+      } else setProblem({ ...failure, action });
     } finally {
       busy.current = false;
       setSaving(false);
@@ -347,6 +365,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
         </div>
         <RecoveryBar
           backups={recovery.backups}
+          disabled={saving}
           describe={(value) => value.form.title}
           onRestore={(backup) => {
             if (recovery.restore(backup)) setProblem(null);
@@ -355,9 +374,12 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
         />
         {stale?.current && (
           <ProblemBar
-            problem={{ text: staleNote || STALE_BACKUP, kind: 'conflict', current: stale.current }}
+            problem={{ text: staleNote || staleText(stale.movedOn, status), kind: 'conflict', current: stale.current }}
             saving={saving}
-            onOverwrite={() => void save('save', { overwrite: true })}
+            onOverwrite={() => {
+              if (status !== 'draft' && !confirm(liveWarning(status))) return;
+              void save('save', { overwrite: true });
+            }}
             onCopy={() => void copyAsDraft()}
             copyLabel="Save mine as a new draft"
             onLoadTheirs={() => loadTheirs(stale.current!)}

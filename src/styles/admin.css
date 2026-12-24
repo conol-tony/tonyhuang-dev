@@ -478,6 +478,22 @@
   background: #fdf8ea;
 }
 
+.recovery-list {
+  display: grid;
+  flex-basis: 100%;
+  gap: 8px;
+}
+
+.recovery-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

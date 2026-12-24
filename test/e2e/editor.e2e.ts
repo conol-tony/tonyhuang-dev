@@ -559,3 +559,179 @@ for (const viewport of [
     expect(aside!.x + aside!.width).toBeLessThanOrEqual(viewport.width);
   });
 }
+
+test('a second overwrite, after the post went live elsewhere, asks before putting recovered edits live', async ({ admin, site, createPost }) => {
+  const post = await createPost({ title: 'Quiet draft' });
+  const newer = await api<SavedPost>(admin.request, site.url, 'PUT', `/api/admin/posts/${post.id}`, {
+    title: 'Quiet draft',
+    slug: post.slug,
+    content: [paragraph('Current paragraph.')],
+    base_updated_at: post.updated_at,
+  });
+  await admin.goto('/admin');
+  await plant(admin, `post/${post.id}`, post.updated_at, { title: 'PRIVATE NOTES', slug: post.slug });
+  await admin.goto(`/admin/posts/${post.id}`);
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  const conflict = admin.getByRole('alert').filter({ hasText: 'older version' });
+  await expect(conflict).toBeVisible();
+
+  // Another tab publishes the saved version.
+  await api(admin.request, site.url, 'PUT', `/api/admin/posts/${post.id}`, {
+    title: 'Quiet draft',
+    slug: post.slug,
+    content: [paragraph('Current paragraph.')],
+    action: 'publish',
+    base_updated_at: newer.updated_at,
+  });
+  await conflict.getByRole('button', { name: 'Overwrite with mine' }).click();
+  const moved = admin.getByRole('alert').filter({ hasText: 'is now published' });
+  await expect(moved).toBeVisible();
+  await expect(admin.locator('.badge')).toHaveText('published');
+
+  const live = async () => (await (await admin.request.get(`/blog/${post.slug}`)).text()).includes('PRIVATE NOTES');
+  let asked = '';
+  admin.once('dialog', (dialog) => {
+    asked = dialog.message();
+    void dialog.dismiss();
+  });
+  await moved.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect.poll(() => asked).toMatch(/live/);
+  await admin.waitForTimeout(500);
+  expect((await row(site, post.id))!.title).toBe('Quiet draft');
+  expect(await live()).toBe(false);
+
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await moved.getByRole('button', { name: 'Overwrite with mine' }).click();
+  await expect(moved).toBeHidden();
+  expect((await row(site, post.id))!.title).toBe('PRIVATE NOTES');
+});
+
+test('recovery waits while a save is in flight, in every editor', async ({ admin, site, createPost }) => {
+  /** Holds requests to `url` until the returned function is called. */
+  const hold = async (url: string) => {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await admin.route(url, async (route) => {
+      await released;
+      await route.continue();
+    });
+    return release;
+  };
+  const recovery = admin.locator('.recovery');
+
+  // Post: the earlier save finishing must not settle a conflict opened afterwards.
+  const post = await createPost({ title: 'Saving post' });
+  await admin.goto('/admin');
+  await plant(admin, `post/${post.id}`, '2000-01-01T00:00:00.000Z', { title: 'Old copy', slug: post.slug });
+  let release = await hold(`**/api/admin/posts/${post.id}`);
+  await admin.goto(`/admin/posts/${post.id}`);
+  await admin.getByLabel('Excerpt').fill('Being saved');
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(recovery.getByRole('button', { name: 'Bring them back' })).toBeDisabled();
+  await expect(recovery.getByRole('button', { name: 'Discard' })).toBeDisabled();
+  release();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await recovery.getByRole('button', { name: 'Bring them back' }).click();
+  const conflict = admin.getByRole('alert').filter({ hasText: 'older version' });
+  await expect(conflict).toBeVisible();
+  await admin.waitForTimeout(12_000);
+  await expect(conflict).toBeVisible();
+  expect((await row(site, post.id))!.title).toBe('Saving post');
+
+  // Project.
+  const project = await api<{ id: string; updated_at: string }>(admin.request, site.url, 'POST', '/api/admin/projects', {
+    title: 'Saving project',
+    status: 'draft',
+    content: [],
+  });
+  const form = { title: 'Old project copy', slug: '', summary: '', url: '', repo_url: '', image_url: '', image_alt: null, tags: '', sort_order: '0' };
+  await admin.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [`${PREFIX}project/${project.id}/x`, JSON.stringify({ value: { form, content: [] }, base: '2000-01-01', savedAt: new Date().toISOString() })],
+  );
+  release = await hold(`**/api/admin/projects/${project.id}`);
+  await admin.goto(`/admin/projects/${project.id}`);
+  await admin.getByLabel('Summary').fill('Being saved');
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(recovery.getByRole('button', { name: 'Bring them back' })).toBeDisabled();
+  release();
+  await expect(recovery.getByRole('button', { name: 'Bring them back' })).toBeEnabled();
+  await recovery.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByRole('alert').filter({ hasText: 'older version' })).toBeVisible();
+  await expect(admin.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+
+  // Profile.
+  const stale = { name: 'Old name', headline: '', location: '', avatar_url: '', links: [] };
+  await admin.evaluate(
+    ([k, v]) => localStorage.setItem(k, v),
+    [`${PREFIX}profile/x`, JSON.stringify({ value: { form: stale, bio: [] }, base: '2000-01-01', savedAt: new Date().toISOString() })],
+  );
+  release = await hold('**/api/admin/profile');
+  await admin.goto('/admin/profile');
+  await admin.getByLabel('Headline').fill('Being saved');
+  await admin.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(recovery.getByRole('button', { name: 'Bring them back' })).toBeDisabled();
+  release();
+  await expect(recovery.getByRole('button', { name: 'Bring them back' })).toBeEnabled();
+  await recovery.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByRole('alert').filter({ hasText: 'older version' })).toBeVisible();
+  await expect(admin.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});
+
+test('an out-of-date tab does not delete another tab\'s copy that happens to match it', async ({ admin }) => {
+  await admin.goto('/admin/profile');
+  const other = await admin.context().newPage();
+  await other.goto('/admin/profile');
+  const original = await other.getByLabel('Location').inputValue();
+  await other.getByLabel('Location').fill('Somewhere else');
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(other.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
+  // Back to what the first tab still shows, unsaved.
+  await other.getByLabel('Location').fill(original);
+  await expect.poll(() => backups(other, 'profile')).toHaveLength(1);
+  await admin.waitForTimeout(1500);
+  expect(await backups(other, 'profile')).toHaveLength(1);
+
+  other.once('dialog', (dialog) => void dialog.accept());
+  await other.reload();
+  await other.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(other.getByLabel('Location')).toHaveValue(original);
+});
+
+test('every copy can be reached, oldest included', async ({ admin, createPost }) => {
+  const post = await createPost({ title: 'Three copies' });
+  await admin.goto('/admin');
+  for (const title of ['Copy one', 'Copy two', 'Copy three']) {
+    await plant(admin, `post/${post.id}`, post.updated_at, { title, slug: post.slug });
+    await admin.waitForTimeout(20);
+  }
+  await admin.goto(`/admin/posts/${post.id}`);
+  const items = admin.locator('.recovery-list li');
+  await expect(items).toHaveCount(3);
+  await items.filter({ hasText: 'Copy one' }).getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Title', { exact: true })).toHaveValue('Copy one');
+  await expect(items).toHaveCount(2);
+
+  // The editor had no unsaved work of its own, so nothing new joins the list.
+  await admin.getByRole('button', { name: 'Discard all' }).click();
+  await expect(admin.locator('.recovery')).toHaveCount(0);
+});
+
+test('a changed long title drops the slug confirmed for the old one', async ({ admin, createPost }) => {
+  const title = 'k'.repeat(80);
+  await createPost({ title });
+  await admin.goto('/admin/posts/new');
+  await admin.getByLabel('Title', { exact: true }).fill(title);
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expect(admin.getByLabel('Slug')).toHaveValue(`${'k'.repeat(78)}-2`);
+
+  const changed = `${'k'.repeat(78)}mm`;
+  await admin.getByLabel('Title', { exact: true }).fill(changed);
+  await expect(admin.getByLabel('Slug')).toHaveValue(changed);
+  await expect(admin.getByText('(confirmed when saved)')).toBeVisible();
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expect(admin.getByLabel('Slug')).toHaveValue(changed);
+});

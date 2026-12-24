@@ -280,7 +280,7 @@ const sameRecord = <T,>(a: Backup<T>, b: Backup<T>) =>
   a.savedAt === b.savedAt && a.base === b.base && JSON.stringify(a.value) === JSON.stringify(b.value);
 
 export const STALE_BACKUP = 'These edits were made on an older version, and it has been saved since. Choose which to keep.';
-export const STALE_BLOCKED = 'Choose which version to keep in the bar above before saving.';
+export const STALE_BLOCKED = 'Choose which version to keep in the bar below before saving.';
 
 /** Recovered edits made on an older version, waiting for the author to choose. */
 export interface StaleConflict<D> {
@@ -288,6 +288,8 @@ export interface StaleConflict<D> {
   base: string;
   /** What is saved now; "Overwrite with mine" saves over this one. */
   current: D;
+  /** Set when an overwrite found that someone had saved again meanwhile. */
+  movedOn?: boolean;
 }
 
 interface RecoveryOptions<T, D> {
@@ -317,10 +319,10 @@ export function useRecovery<T, D>({ document, read, same, apply, saved, base, di
   const [stale, setStale] = useState<StaleConflict<D> | null>(null);
   // The base a copy is written with: a pending conflict keeps the older one, so it survives a crash.
   const copyBase = stale?.base ?? base;
-  const latest = useRef({ read, same, dirty, copyBase });
-  latest.current = { read, same, dirty, copyBase };
+  const latest = useRef({ read, same, dirty, copyBase, base });
+  latest.current = { read, same, dirty, copyBase, base };
 
-  const list = () => recoverable<T>(document, key, (value) => latest.current.same(value));
+  const list = () => recoverable<T>(document, key, (backup) => latest.current.same(backup.value), latest.current.base);
   const [backups, setBackups] = useState(list);
   const refresh = () => setBackups(list());
 
@@ -359,9 +361,12 @@ export function useRecovery<T, D>({ document, read, same, apply, saved, base, di
     return true;
   };
 
-  const discard = (offered: Backup<T>) => {
-    const fresh = readBackup<T>(offered.key);
-    if (fresh && sameRecord(fresh, offered)) clearBackup(offered.key);
+  /** Removes copies, except any that changed since they were offered. */
+  const discard = (...offered: Backup<T>[]) => {
+    for (const backup of offered) {
+      const fresh = readBackup<T>(backup.key);
+      if (fresh && sameRecord(fresh, backup)) clearBackup(backup.key);
+    }
     refresh();
   };
 
@@ -374,56 +379,76 @@ export function useRecovery<T, D>({ document, read, same, apply, saved, base, di
     /** The conflict is decided: overwritten, or the saved version loaded. */
     resolve: () => setStale(null),
     /** Someone saved again while the conflict was open; overwriting now means overwriting that. */
-    updateStale: (current: D) => setStale((open) => open && { ...open, current }),
+    updateStale: (current: D) => setStale((open) => open && { ...open, current, movedOn: true }),
   };
 }
 
 /**
  * The copies worth offering: those that differ from what is saved, except this editor's own.
- * `same` compares a copy's value with the saved document.
+ * A copy that matches is only removed when it was also made on the version this editor holds;
+ * otherwise this editor may simply be out of date, and the copy is someone else's work.
  */
-function recoverable<T>(document: string, ownKey: string, same: (value: T) => boolean): Backup<T>[] {
+function recoverable<T>(document: string, ownKey: string, same: (backup: Backup<T>) => boolean, base: string): Backup<T>[] {
   return listBackups<T>(document).filter((backup) => {
     if (backup.key === ownKey) return false;
-    if (!same(backup.value)) return true;
-    clearBackup(backup.key);
+    if (!same(backup)) return true;
+    if (backup.base === base) clearBackup(backup.key);
     return false;
   });
 }
 
 const formatSavedAt = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Offers to bring back edits found in this browser that were never saved, one copy at a time. */
+/** Lists the edits found in this browser that were never saved, each to bring back or discard. */
 export function RecoveryBar<T>({
   backups,
   describe,
+  disabled,
   onRestore,
   onDiscard,
 }: {
   backups: Backup<T>[];
   /** A few words that tell copies apart, such as the title. */
   describe: (value: T) => string;
+  /** While a save is in flight, so its answer cannot cross a copy brought back meanwhile. */
+  disabled?: boolean;
   onRestore: (backup: Backup<T>) => void;
-  onDiscard: (backup: Backup<T>) => void;
+  /** Called with every copy for "Discard all". */
+  onDiscard: (...backups: Backup<T>[]) => void;
 }) {
-  const [backup] = backups;
-  if (!backup) return null;
-  const what = describe(backup.value).trim();
+  if (backups.length === 0) return null;
   return (
     <div className="problem recovery" role="alert">
       <span>
-        This browser has edits{what ? <> to “{what.length > 80 ? `${what.slice(0, 80)}…` : what}”</> : null} from {formatSavedAt(backup.savedAt)} that
-        were never saved
-        {backups.length > 1 ? ` (and ${backups.length - 1} older ${backups.length === 2 ? 'copy' : 'copies'}, from other tabs or visits)` : ''}.
+        This browser has {backups.length === 1 ? 'edits' : `${backups.length} copies of edits`} that were never saved
+        {backups.length > 1 ? ', from other tabs or visits' : ''}.
       </span>
-      <span className="row">
-        <button className="button primary" onClick={() => onRestore(backup)}>
-          Bring them back
+      {backups.length > 1 && (
+        <button className="button" disabled={disabled} onClick={() => onDiscard(...backups)}>
+          Discard all
         </button>
-        <button className="button" onClick={() => onDiscard(backup)}>
-          Discard
-        </button>
-      </span>
+      )}
+      <ul className="recovery-list">
+        {backups.map((backup) => {
+          const what = describe(backup.value).trim();
+          return (
+            <li key={backup.key}>
+              <span>
+                {what ? <>“{what.length > 80 ? `${what.slice(0, 80)}…` : what}”, </> : 'Untitled, '}
+                {formatSavedAt(backup.savedAt)}
+              </span>
+              <span className="row">
+                <button className="button primary" disabled={disabled} onClick={() => onRestore(backup)}>
+                  Bring them back
+                </button>
+                <button className="button" disabled={disabled} onClick={() => onDiscard(backup)}>
+                  Discard
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
