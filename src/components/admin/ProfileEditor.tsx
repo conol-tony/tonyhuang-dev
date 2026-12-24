@@ -6,14 +6,18 @@ import {
   Field,
   ProblemBar,
   RecoveryBar,
+  STALE_BACKUP,
   UploadStatus,
   UrlField,
+  adoptBackup,
   clearBackup,
   normalizeUrl,
-  readBackup,
+  recoverable,
   toProblem,
   useBackup,
+  useBackupKey,
   useLeaveWarning,
+  type Backup,
   type Problem,
 } from './fields';
 
@@ -25,12 +29,10 @@ const formOf = (profile: Profile) => ({
   links: profile.links,
 });
 
-interface Backup {
+interface Draft {
   form: ReturnType<typeof formOf>;
   bio: unknown[];
 }
-
-const BACKUP_KEY = 'tonyhuang.dev/profile';
 
 export default function ProfileEditor({ profile: initial }: { profile: Profile }) {
   const [profile, setProfile] = useState(initial);
@@ -40,22 +42,20 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [recovery, setRecovery] = useState(() => {
-    const backup = readBackup<Backup>(BACKUP_KEY);
-    if (!backup) return null;
-    const unchanged =
-      JSON.stringify(backup.value.form) === JSON.stringify(formOf(initial)) &&
-      JSON.stringify(backup.value.bio) === initial.bio_json;
-    return unchanged ? null : backup;
-  });
+  const [recovery, setRecovery] = useState(() =>
+    recoverable<Draft>('profile', (value) => JSON.stringify(value.form) === JSON.stringify(formOf(initial)) && JSON.stringify(value.bio) === initial.bio_json),
+  );
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
   const editsRef = useRef(0);
   const [photoMessage, setPhotoMessage] = useState('');
   const uploads = useUploads();
   const dirty = edits !== savedEdits;
+  const key = useBackupKey('profile');
+  // Set while recovered edits from an older version await a decision.
+  const staleBase = useRef<string | null>(null);
   useLeaveWarning(dirty);
-  useBackup<Backup>(BACKUP_KEY, () => ({ form, bio: bio.current }), edits, dirty);
+  useBackup<Draft>(key, () => ({ value: { form, bio: bio.current }, base: staleBase.current ?? profile.updated_at }), edits, dirty);
 
   const markEdited = () => {
     editsRef.current += 1;
@@ -82,10 +82,9 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
       });
       setProfile(saved);
       setSavedEdits(editsAtStart);
-      if (editsAtStart === editsRef.current) {
-        clearBackup(BACKUP_KEY);
-        setRecovery(null);
-      }
+      staleBase.current = null;
+      // Only this editor's own copy goes; other tabs keep theirs.
+      if (editsAtStart === editsRef.current) clearBackup(key);
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
@@ -119,22 +118,25 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
         <button className="button primary" disabled={saving || uploads.pending > 0} onClick={() => void save()}>
           Save
         </button>
-        {recovery && (
-          <RecoveryBar
-            savedAt={recovery.savedAt}
-            onRestore={() => {
-              setForm(recovery.value.form);
-              bio.current = recovery.value.bio;
-              setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(recovery.value.bio) }));
-              setRecovery(null);
-              markEdited();
-            }}
-            onDiscard={() => {
-              clearBackup(BACKUP_KEY);
-              setRecovery(null);
-            }}
-          />
-        )}
+        <RecoveryBar
+          backups={recovery}
+          onRestore={(backup: Backup<Draft>) => {
+            const stale = adoptBackup(backup, key, profile.updated_at);
+            setForm(backup.value.form);
+            bio.current = backup.value.bio;
+            setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(backup.value.bio) }));
+            setRecovery([]);
+            markEdited();
+            if (stale) {
+              staleBase.current = backup.base;
+              setProblem({ text: STALE_BACKUP, kind: 'conflict', current: profile });
+            }
+          }}
+          onDiscard={(backup) => {
+            clearBackup(backup.key);
+            setRecovery((list) => list.filter((other) => other.key !== backup.key));
+          }}
+        />
         {problem && (
           <ProblemBar
             problem={problem}
@@ -147,7 +149,8 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
               bio.current = JSON.parse(current.bio_json);
               setEditorDoc((doc) => ({ key: doc.key + 1, json: current.bio_json }));
               setSavedEdits(editsRef.current);
-              clearBackup(BACKUP_KEY);
+              staleBase.current = null;
+              clearBackup(key);
               setProblem(null);
               setNotice('Loaded the latest saved version');
             }}

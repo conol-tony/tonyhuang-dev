@@ -8,14 +8,18 @@ import {
   PreviewButton,
   ProblemBar,
   RecoveryBar,
+  STALE_BACKUP,
   UploadStatus,
   UrlField,
+  adoptBackup,
   clearBackup,
   parseTags,
-  readBackup,
+  recoverable,
   toProblem,
   useBackup,
+  useBackupKey,
   useLeaveWarning,
+  type Backup,
   type Problem,
 } from './fields';
 
@@ -31,12 +35,12 @@ const formOf = (project: Project | null) => ({
   sort_order: String(project?.sort_order ?? 0),
 });
 
-interface Backup {
+interface Draft {
   form: ReturnType<typeof formOf>;
   content: unknown[];
 }
 
-const backupKey = (id: string | undefined) => `tonyhuang.dev/project/${id ?? 'new'}`;
+const backupDocument = (id: string | undefined) => `project/${id ?? 'new'}`;
 
 export default function ProjectEditor({ project: initial }: { project: Project | null }) {
   const [project, setProject] = useState(initial);
@@ -46,22 +50,24 @@ export default function ProjectEditor({ project: initial }: { project: Project |
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [recovery, setRecovery] = useState(() => {
-    const backup = readBackup<Backup>(backupKey(initial?.id));
-    if (!backup) return null;
-    const unchanged =
-      JSON.stringify(backup.value.form) === JSON.stringify(formOf(initial)) &&
-      JSON.stringify(backup.value.content) === (initial?.content_json ?? '[]');
-    return unchanged ? null : backup;
-  });
+  const [recovery, setRecovery] = useState(() =>
+    recoverable<Draft>(
+      backupDocument(initial?.id),
+      (value) => JSON.stringify(value.form) === JSON.stringify(formOf(initial)) && JSON.stringify(value.content) === (initial?.content_json ?? '[]'),
+    ),
+  );
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
   const editsRef = useRef(0);
   const uploads = useUploads();
   const dirty = edits !== savedEdits;
-  const key = backupKey(project?.id);
+  const key = useBackupKey(backupDocument(project?.id));
+  // Set while recovered edits from an older version await a decision.
+  const staleBase = useRef<string | null>(null);
   useLeaveWarning(dirty);
-  useBackup<Backup>(key, () => ({ form, content: content.current }), edits, dirty);
+  useBackup<Draft>(key, () => ({ value: { form, content: content.current }, base: staleBase.current ?? project?.updated_at ?? '' }), edits, dirty);
+  const latestForm = useRef(form);
+  latestForm.current = form;
 
   const status = project?.status ?? 'draft';
   const markEdited = () => {
@@ -79,6 +85,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
     if (uploads.pending) return;
     setSaving(true);
     const editsAtStart = editsRef.current;
+    const sentSlug = form.slug;
     try {
       const saved = await send<Project>(project ? 'PUT' : 'POST', `/api/admin/projects${project ? `/${project.id}` : ''}`, {
         ...form,
@@ -88,17 +95,15 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         status: nextStatus,
         base_updated_at: overwrite ? problem?.current?.updated_at : project?.updated_at,
       });
-      if (!project) {
-        history.replaceState(null, '', `/admin/projects/${saved.id}`);
-        clearBackup(backupKey(undefined));
-      }
+      const unchanged = editsAtStart === editsRef.current;
+      if (!project) history.replaceState(null, '', `/admin/projects/${saved.id}`);
       setProject(saved);
-      setForm((current) => ({ ...current, slug: saved.slug }));
+      // The stored slug replaces the one sent, unless it was edited while saving.
+      if (latestForm.current.slug === sentSlug) setForm((current) => ({ ...current, slug: saved.slug }));
       setSavedEdits(editsAtStart);
-      if (editsAtStart === editsRef.current) {
-        clearBackup(backupKey(saved.id));
-        setRecovery(null);
-      }
+      staleBase.current = null;
+      // Only this editor's own copy goes; other tabs keep theirs. A new project's copy moves to its id.
+      if (unchanged || !project) clearBackup(key);
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
@@ -143,22 +148,25 @@ export default function ProjectEditor({ project: initial }: { project: Project |
             </button>
           )}
         </div>
-        {recovery && (
-          <RecoveryBar
-            savedAt={recovery.savedAt}
-            onRestore={() => {
-              setForm(recovery.value.form);
-              content.current = recovery.value.content;
-              setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(recovery.value.content) }));
-              setRecovery(null);
-              markEdited();
-            }}
-            onDiscard={() => {
-              clearBackup(key);
-              setRecovery(null);
-            }}
-          />
-        )}
+        <RecoveryBar
+          backups={recovery}
+          onRestore={(backup: Backup<Draft>) => {
+            const stale = adoptBackup(backup, key, project?.updated_at ?? '');
+            setForm(backup.value.form);
+            content.current = backup.value.content;
+            setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(backup.value.content) }));
+            setRecovery([]);
+            markEdited();
+            if (stale) {
+              staleBase.current = backup.base;
+              setProblem({ text: STALE_BACKUP, kind: 'conflict', current: project });
+            }
+          }}
+          onDiscard={(backup) => {
+            clearBackup(backup.key);
+            setRecovery((list) => list.filter((other) => other.key !== backup.key));
+          }}
+        />
         {problem && (
           <ProblemBar
             problem={problem}
@@ -171,6 +179,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
               content.current = JSON.parse(current.content_json);
               setEditorDoc((doc) => ({ key: doc.key + 1, json: current.content_json }));
               setSavedEdits(editsRef.current);
+              staleBase.current = null;
               clearBackup(key);
               setProblem(null);
               setNotice('Loaded the latest saved version');

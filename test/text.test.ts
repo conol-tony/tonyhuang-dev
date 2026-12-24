@@ -42,7 +42,14 @@ it('says "1 word" and "2 words"', () => {
   expect([plural(1, 'word'), plural(2, 'word'), plural(0, 'word')]).toEqual(['1 word', '2 words', '0 words']);
 });
 
-it('tells Chinese from English', () => {
+it('tells Chinese and Japanese from English', () => {
   expect(documentLang('<p>我用 Astro 写博客，记录做硬件的想法。</p>')).toBe('zh');
   expect(documentLang('<p>Hello, again. 你好</p>')).toBe('en');
+  expect(documentLang('<p>私は Astro でブログを書いて、ハードウェアの考えを記録しています。</p>')).toBe('ja');
+  expect(documentLang('<p>日本語の記事</p>')).toBe('ja');
+});
+
+it('fits a slug into a shorter length, between words', () => {
+  expect(slugify('one two three four', 12)).toBe('one-two');
+  expect(slugify('x'.repeat(20), 10)).toBe('x'.repeat(10));
 });

@@ -383,7 +383,8 @@ export async function restoreRevision(
   const { html, wordCount } = renderDocument(blocks, await documentImageSizes(db, blocks));
   const post: Post = {
     ...existing,
-    title: revision.title,
+    // Older versions stored "Untitled" for a post without a title; it is not a title readers should see.
+    title: revision.title === 'Untitled' ? '' : revision.title,
     content_json: revision.content_json,
     html,
     word_count: wordCount,

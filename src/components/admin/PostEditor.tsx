@@ -10,15 +10,19 @@ import {
   PreviewButton,
   ProblemBar,
   RecoveryBar,
+  STALE_BACKUP,
   UploadStatus,
+  adoptBackup,
   clearBackup,
   parseTags,
-  readBackup,
+  recoverable,
   toProblem,
   useBackup,
+  useBackupKey,
   useLeaveWarning,
   useNow,
   type Alt,
+  type Backup,
   type Problem,
 } from './fields';
 
@@ -46,10 +50,12 @@ interface Form {
   cover_alt: Alt;
 }
 
-interface Backup {
+interface Draft {
   form: Form;
   content: unknown[];
   scheduledFor: string;
+  /** Whether the slug still follows the title, or was typed. */
+  autoSlug: boolean;
 }
 
 const formOf = (post: Post | null): Form => ({
@@ -61,7 +67,8 @@ const formOf = (post: Post | null): Form => ({
   cover_alt: post?.cover_alt ?? null,
 });
 
-const backupKey = (id: string | undefined) => `tonyhuang.dev/post/${id ?? 'new'}`;
+const backupDocument = (id: string | undefined) => `post/${id ?? 'new'}`;
+const followsTitle = (post: Post | null) => !post || /^untitled(-\d+)?$/.test(post.slug);
 
 /** A UTC timestamp as the value of a datetime-local input, in the browser's time zone. */
 function toLocalInput(iso: string | null): string {
@@ -78,20 +85,20 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   const [post, setPost] = useState(initial);
   const [form, setForm] = useState(() => formOf(initial));
   // Until the author edits it, the slug of a post that was never titled follows the title.
-  const [autoSlug, setAutoSlug] = useState(!initial || /^untitled(-\d+)?$/.test(initial.slug));
+  const [autoSlug, setAutoSlug] = useState(followsTitle(initial));
   const [scheduledFor, setScheduledFor] = useState(toLocalInput(initial?.scheduled_for ?? null));
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [recovery, setRecovery] = useState(() => {
-    const backup = readBackup<Backup>(backupKey(initial?.id));
-    if (!backup) return null;
-    const unchanged =
-      JSON.stringify(backup.value.form) === JSON.stringify(formOf(initial)) &&
-      JSON.stringify(backup.value.content) === (initial?.content_json ?? '[]') &&
-      backup.value.scheduledFor === toLocalInput(initial?.scheduled_for ?? null);
-    return unchanged ? null : backup;
-  });
+  const [recovery, setRecovery] = useState(() =>
+    recoverable<Draft>(
+      backupDocument(initial?.id),
+      (value) =>
+        JSON.stringify(value.form) === JSON.stringify(formOf(initial)) &&
+        JSON.stringify(value.content) === (initial?.content_json ?? '[]') &&
+        value.scheduledFor === toLocalInput(initial?.scheduled_for ?? null),
+    ),
+  );
 
   // Edits are counted so that typing during a save still leaves the post marked unsaved.
   const [edits, setEdits] = useState(0);
@@ -108,9 +115,19 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   // A scheduled post is live from its time on, even if the page was opened before.
   const status = post ? effectiveStatus(post, new Date(now).toISOString()) : 'draft';
   const dirty = edits !== savedEdits;
-  const key = backupKey(post?.id);
+  const key = useBackupKey(backupDocument(post?.id));
   useLeaveWarning(dirty);
-  useBackup<Backup>(key, () => ({ form, content: content.current, scheduledFor }), edits, dirty);
+  // Set while recovered edits from an older version await a decision, so a crash now does not hide that.
+  const staleBase = useRef<string | null>(null);
+  useBackup<Draft>(
+    key,
+    () => ({ value: { form, content: content.current, scheduledFor, autoSlug }, base: staleBase.current ?? post?.updated_at ?? '' }),
+    edits,
+    dirty,
+  );
+  // Read after an awaited save, when this render's values are out of date.
+  const latest = useRef({ form, scheduledFor, autoSlug });
+  latest.current = { form, scheduledFor, autoSlug };
 
   const markEdited = () => {
     editsRef.current += 1;
@@ -126,11 +143,12 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   };
 
   /** Puts a version into every field, as the new starting point. */
-  const load = (next: Post | null, values: Backup | null) => {
+  const load = (next: Post | null, values: Draft | null) => {
     setForm(values?.form ?? formOf(next));
     content.current = values?.content ?? (next ? JSON.parse(next.content_json) : []);
     setEditorDoc((current) => ({ key: current.key + 1, json: JSON.stringify(content.current) }));
     setScheduledFor(values?.scheduledFor ?? toLocalInput(next?.scheduled_for ?? null));
+    setAutoSlug(values?.autoSlug ?? followsTitle(next));
   };
 
   const titleSlug = slugify(form.title);
@@ -169,6 +187,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     busy.current = true;
     setSaving(true);
     const editsAtStart = editsRef.current;
+    const sent = { slug: form.slug, scheduledFor, autoSlug };
     try {
       const saved = await send<Post>(post ? 'PUT' : 'POST', `/api/admin/posts${post ? `/${post.id}` : ''}`, {
         ...form,
@@ -185,20 +204,22 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
             : null,
         base_updated_at: overwrite ? problem?.current?.updated_at : post?.updated_at,
       });
-      if (!post) {
-        history.replaceState(null, '', `/admin/posts/${saved.id}`);
-        clearBackup(backupKey(undefined));
-      }
+      const unchanged = editsAtStart === editsRef.current;
+      if (!post) history.replaceState(null, '', `/admin/posts/${saved.id}`);
       setPost(saved);
+      // The server's slug and time replace what was sent, unless they were edited while it saved.
+      const now = latest.current;
+      const slugUntouched = now.form.slug === sent.slug && now.autoSlug === sent.autoSlug;
       // A public URL should stay put, whatever happens to the title later.
-      if (saved.status !== 'draft') setAutoSlug(false);
-      setForm((current) => ({ ...current, slug: saved.slug }));
-      if (saved.scheduled_for) setScheduledFor(toLocalInput(saved.scheduled_for));
+      if (saved.status !== 'draft' && slugUntouched) setAutoSlug(false);
+      if (slugUntouched) setForm((current) => ({ ...current, slug: saved.slug }));
+      if (saved.scheduled_for && now.scheduledFor === sent.scheduledFor) setScheduledFor(toLocalInput(saved.scheduled_for));
       setSavedEdits(editsAtStart);
-      if (editsAtStart === editsRef.current) {
+      staleBase.current = null;
+      // Only this editor's own copy goes; other tabs keep theirs. A new post's copy moves to its id.
+      if (unchanged || !post) clearBackup(key);
+      if (unchanged) {
         firstUnsavedAt.current = null;
-        clearBackup(backupKey(saved.id));
-        setRecovery(null);
       }
       setProblem(null);
       setNotice(action === 'schedule' && saved.scheduled_for ? `Scheduled for ${formatLocal(saved.scheduled_for)}` : DONE[action]);
@@ -291,20 +312,23 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
             </button>
           )}
         </div>
-        {recovery && (
-          <RecoveryBar
-            savedAt={recovery.savedAt}
-            onRestore={() => {
-              load(post, recovery.value);
-              setRecovery(null);
-              markEdited();
-            }}
-            onDiscard={() => {
-              clearBackup(key);
-              setRecovery(null);
-            }}
-          />
-        )}
+        <RecoveryBar
+          backups={recovery}
+          onRestore={(backup: Backup<Draft>) => {
+            const stale = adoptBackup(backup, key, post?.updated_at ?? '');
+            load(post, backup.value);
+            setRecovery([]);
+            markEdited();
+            if (stale) {
+              staleBase.current = backup.base;
+              setProblem({ text: STALE_BACKUP, kind: 'conflict', current: post });
+            }
+          }}
+          onDiscard={(backup) => {
+            clearBackup(backup.key);
+            setRecovery((list) => list.filter((other) => other.key !== backup.key));
+          }}
+        />
         {problem && (
           <ProblemBar
             problem={problem}
@@ -317,11 +341,10 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
               const current = problem.current as Post;
               setPost(current);
               load(current, null);
-              setAutoSlug(false);
               setSavedEdits(editsRef.current);
               firstUnsavedAt.current = null;
+              staleBase.current = null;
               clearBackup(key);
-              setRecovery(null);
               setProblem(null);
               setNotice('Loaded the latest saved version');
             }}

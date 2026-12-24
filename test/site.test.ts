@@ -274,6 +274,16 @@ describe('publishing', () => {
     expect(page).toContain('<meta name="robots" content="noindex">');
   });
 
+  it('dates the preview of a saved post as the post is dated', async () => {
+    const live = (await site.db.prepare("SELECT id FROM posts WHERE slug = '2026-12-19-hello-again'").first<{ id: string }>())!;
+    const response = await site.request('/admin/preview', {
+      method: 'POST',
+      headers: { cookie, origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ data: JSON.stringify({ kind: 'post', id: live.id, title: 'Hello, again', content: [paragraph('Edited')] }) }).toString(),
+    });
+    expect(await response.text()).toContain('Dec 19, 2026');
+  });
+
   it('redirects the old address of a renamed post', async () => {
     const { body: post } = await call('POST', '/api/admin/posts', { title: 'Before', content: [paragraph('x')], action: 'publish' });
     await call('PUT', `/api/admin/posts/${post.id}`, { title: 'Before', slug: 'after', content: [paragraph('x')], base_updated_at: post.updated_at });

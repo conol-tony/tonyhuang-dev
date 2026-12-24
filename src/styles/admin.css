@@ -214,9 +214,19 @@
   border-bottom: 1px solid var(--rule);
 }
 
+/* A title can be one long unbroken word; it wraps instead of pushing the status off screen. */
+.rows li > div {
+  min-width: 0;
+}
+
+.rows .badge {
+  flex-shrink: 0;
+}
+
 .row-title {
   font-size: 17px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .row-title:hover {
@@ -486,6 +496,14 @@
   grid-template-columns: 240px minmax(0, 680px);
   gap: 48px;
   margin-top: 24px;
+}
+
+.history > * {
+  min-width: 0;
+}
+
+.history :is(.version-title, .prose) {
+  overflow-wrap: anywhere;
 }
 
 .versions a {

@@ -210,18 +210,52 @@ export function UploadStatus() {
 }
 
 // ---- Copies of unsaved work in this browser ----
+//
+// Each open editor keeps its own copy under `tonyhuang.dev/backup/<document>/<instance>`, so a save in one
+// tab never removes another tab's unsaved edits, and two "new post" tabs do not share one copy.
 
-interface Backup<T> {
+const BACKUP_PREFIX = 'tonyhuang.dev/backup/';
+/** Copies older than this are dropped when an editor opens. */
+const BACKUP_DAYS = 30;
+
+export interface Backup<T> {
+  key: string;
   value: T;
+  /** The saved version (`updated_at`) the edits were made on; '' for a document never saved. */
+  base: string;
   savedAt: string;
 }
 
-export function readBackup<T>(key: string): Backup<T> | null {
+/** A key for one editor instance, e.g. `post/<id>` or `post/new`. Stays the same while the page is open. */
+export function useBackupKey(document: string): string {
+  const instance = useRef<string | null>(null);
+  instance.current ??= crypto.randomUUID();
+  return `${BACKUP_PREFIX}${document}/${instance.current}`;
+}
+
+/** Every copy kept for a document, newest first. */
+export function listBackups<T>(document: string): Backup<T>[] {
+  const backups: Backup<T>[] = [];
   try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as Backup<T>) : null;
+    const cutoff = Date.now() - BACKUP_DAYS * 86_400_000;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(`${BACKUP_PREFIX}${document}/`)) continue;
+      const backup = JSON.parse(localStorage.getItem(key) ?? 'null') as Omit<Backup<T>, 'key'> | null;
+      if (!backup || Date.parse(backup.savedAt) < cutoff) localStorage.removeItem(key);
+      else backups.push({ ...backup, key });
+    }
   } catch {
-    return null;
+    // See clearBackup.
+  }
+  return backups.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}
+
+export function writeBackup<T>(key: string, value: T, base: string) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ value, base, savedAt: new Date().toISOString() }));
+  } catch {
+    // See clearBackup.
   }
 }
 
@@ -234,35 +268,68 @@ export function clearBackup(key: string) {
 }
 
 /** Keeps a copy of unsaved edits in localStorage, so a crash or a lost session does not lose them. */
-export function useBackup<T>(key: string, read: () => T, version: number, dirty: boolean) {
+export function useBackup<T>(key: string, read: () => { value: T; base: string }, version: number, dirty: boolean) {
   const latest = useRef(read);
   latest.current = read;
   useEffect(() => {
     if (!dirty) return;
     const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(key, JSON.stringify({ value: latest.current(), savedAt: new Date().toISOString() }));
-      } catch {
-        // See clearBackup.
-      }
+      const { value, base } = latest.current();
+      writeBackup(key, value, base);
     }, 800);
     return () => clearTimeout(timer);
   }, [key, version, dirty]);
 }
 
-/** Offers to bring back edits found in this browser that were never saved. */
-export function RecoveryBar({ savedAt, onRestore, onDiscard }: { savedAt: string; onRestore: () => void; onDiscard: () => void }) {
+/**
+ * The copies worth offering when an editor opens: those that differ from what is saved.
+ * `same` compares a copy's value with the saved document.
+ */
+export function recoverable<T>(document: string, same: (value: T) => boolean): Backup<T>[] {
+  return listBackups<T>(document).filter((backup) => {
+    if (!same(backup.value)) return true;
+    clearBackup(backup.key);
+    return false;
+  });
+}
+
+/**
+ * Takes over a copy: it becomes this editor's own, and its old key goes.
+ * Returns whether it was made on an older version than `current`, which then needs a decision, not an autosave.
+ */
+export function adoptBackup<T>(backup: Backup<T>, ownKey: string, current: string): boolean {
+  writeBackup(ownKey, backup.value, backup.base);
+  if (backup.key !== ownKey) clearBackup(backup.key);
+  return backup.base !== current;
+}
+
+export const STALE_BACKUP = 'These edits were made on an older version, and it has been saved since. Choose which to keep.';
+
+const formatSavedAt = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** Offers to bring back edits found in this browser that were never saved, one copy at a time. */
+export function RecoveryBar<T>({
+  backups,
+  onRestore,
+  onDiscard,
+}: {
+  backups: Backup<T>[];
+  onRestore: (backup: Backup<T>) => void;
+  onDiscard: (backup: Backup<T>) => void;
+}) {
+  const [backup] = backups;
+  if (!backup) return null;
   return (
     <div className="problem recovery" role="alert">
       <span>
-        This browser has edits from {new Date(savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} that were never
-        saved.
+        This browser has edits from {formatSavedAt(backup.savedAt)} that were never saved
+        {backups.length > 1 ? ` (and ${backups.length - 1} older ${backups.length === 2 ? 'copy' : 'copies'}, from other tabs or visits)` : ''}.
       </span>
       <span className="row">
-        <button className="button primary" onClick={onRestore}>
+        <button className="button primary" onClick={() => onRestore(backup)}>
           Bring them back
         </button>
-        <button className="button" onClick={onDiscard}>
+        <button className="button" onClick={() => onDiscard(backup)}>
           Discard
         </button>
       </span>

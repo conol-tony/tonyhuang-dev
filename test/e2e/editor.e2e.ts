@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
 import { api, expect, inDays, localInput, paragraph, test, type SavedPost } from './fixtures';
 
 const text = (value: string) => ({ type: 'text', text: value, styles: {} });
@@ -96,6 +97,16 @@ test.describe('on a phone', () => {
     await expect(admin.getByRole('alert')).toBeInViewport();
     await expect(cover).toHaveAttribute('aria-invalid', 'true');
   });
+
+  test('the post list and history fit a long unbroken title', async ({ admin, createPost }) => {
+    const post = await createPost({ title: 'x'.repeat(250) });
+    for (const path of ['/admin', `/admin/posts/${post.id}/history`]) {
+      await admin.goto(path);
+      expect(await admin.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
+    }
+    await admin.goto('/admin');
+    await expect(admin.locator('.rows li').filter({ hasText: 'xxxx' }).locator('.badge')).toBeInViewport();
+  });
 });
 
 test('a second editor gets a conflict instead of overwriting, and can choose to overwrite', async ({ admin, createPost }) => {
@@ -104,11 +115,11 @@ test('a second editor gets a conflict instead of overwriting, and can choose to 
   await admin.goto(`/admin/posts/${post.id}`);
   await other.goto(`/admin/posts/${post.id}`);
 
-  await admin.getByLabel('Title').fill('Two tabs, first');
+  await admin.getByLabel('Title', { exact: true }).fill('Two tabs, first');
   await admin.getByRole('button', { name: 'Save draft' }).click();
   await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 
-  await other.getByLabel('Title').fill('Two tabs, second');
+  await other.getByLabel('Title', { exact: true }).fill('Two tabs, second');
   await other.getByRole('button', { name: 'Save draft' }).click();
   const problem = other.getByRole('alert');
   await expect(problem).toContainText(/changed/i);
@@ -117,7 +128,7 @@ test('a second editor gets a conflict instead of overwriting, and can choose to 
   await problem.getByRole('button', { name: /Overwrite/ }).click();
   await expect(problem).toBeHidden();
   await admin.reload();
-  await expect(admin.getByLabel('Title')).toHaveValue('Two tabs, second');
+  await expect(admin.getByLabel('Title', { exact: true })).toHaveValue('Two tabs, second');
 });
 
 test('publishing waits for an image upload to finish', async ({ admin, createPost }) => {
@@ -237,4 +248,104 @@ test('project and profile editors keep local backups across a reload', async ({ 
   await expect(admin.getByLabel('Location')).toHaveValue('Unsaved city');
   await admin.getByRole('button', { name: 'Save' }).click();
   await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+});
+
+const PREFIX = 'tonyhuang.dev/backup/';
+/** The unsaved copies this browser holds for a document, e.g. `post/<id>`. */
+const backups = (page: Page, document: string) =>
+  page.evaluate((prefix) => Object.keys(localStorage).filter((key) => key.startsWith(prefix)), `${PREFIX}${document}/`);
+
+test('recovered edits made on an older version ask before replacing newer work', async ({ admin, site, createPost }) => {
+  const post = await createPost({ title: 'Original title' });
+  const stale = await admin.context().newPage();
+  await stale.goto(`/admin/posts/${post.id}`);
+  await stale.getByLabel('Excerpt').fill('Excerpt from the old tab');
+  await expect.poll(() => backups(stale, `post/${post.id}`)).toHaveLength(1);
+  await stale.close();
+
+  await admin.goto(`/admin/posts/${post.id}`);
+  await admin.getByLabel('Title', { exact: true }).fill('Newer title');
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
+  const reopened = await admin.context().newPage();
+  await reopened.goto(`/admin/posts/${post.id}`);
+  await reopened.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(reopened.getByLabel('Excerpt')).toHaveValue('Excerpt from the old tab');
+  const problem = reopened.getByRole('alert').filter({ hasText: 'older version' });
+  await expect(problem).toBeVisible();
+
+  // No autosave while the choice is open.
+  await reopened.waitForTimeout(12_000);
+  const title = async () => (await site.db.prepare('SELECT title FROM posts WHERE id = ?').bind(post.id).first<{ title: string }>())!.title;
+  expect(await title()).toBe('Newer title');
+
+  reopened.once('dialog', (dialog) => void dialog.accept());
+  await problem.getByRole('button', { name: 'Load theirs' }).click();
+  await expect(reopened.getByLabel('Title', { exact: true })).toHaveValue('Newer title');
+  await expect.poll(() => backups(reopened, `post/${post.id}`)).toHaveLength(0);
+});
+
+test('saving in one tab keeps the unsaved copy of another', async ({ admin, createPost }) => {
+  const post = await createPost({ title: 'Shared' });
+  const other = await admin.context().newPage();
+  await admin.goto(`/admin/posts/${post.id}`);
+  await other.goto(`/admin/posts/${post.id}`);
+  await other.getByLabel('Excerpt').fill('Not saved yet');
+  await expect.poll(() => backups(other, `post/${post.id}`)).toHaveLength(1);
+
+  await admin.getByLabel('Tags').fill('saved');
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await admin.waitForTimeout(1000);
+  // Only the saving tab's own copy is gone.
+  expect(await backups(other, `post/${post.id}`)).toHaveLength(1);
+
+  // Two new posts keep two copies.
+  await admin.goto('/admin/posts/new');
+  await other.goto('/admin/posts/new');
+  await admin.getByLabel('Title', { exact: true }).fill('First new post');
+  await other.getByLabel('Title', { exact: true }).fill('Second new post');
+  await expect.poll(() => backups(admin, 'post/new')).toHaveLength(2);
+});
+
+test('a custom slug on a new post comes back with recovered edits', async ({ admin }) => {
+  await admin.goto('/admin/posts/new');
+  await admin.getByLabel('Title', { exact: true }).fill('A title');
+  await admin.getByLabel('Slug').fill('my-own-address');
+  await expect.poll(() => backups(admin, 'post/new')).toHaveLength(1);
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await admin.reload();
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Slug')).toHaveValue('my-own-address');
+  await admin.getByLabel('Title', { exact: true }).fill('A different title');
+  await expect(admin.getByLabel('Slug')).toHaveValue('my-own-address');
+});
+
+test('edits to the time and slug made while Update is saving are kept', async ({ admin, site, createPost }) => {
+  const post = await createPost({ title: 'In flight', action: 'schedule', scheduled_for: inDays(20) });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await admin.route(`**/api/admin/posts/${post.id}`, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await admin.goto(`/admin/posts/${post.id}`);
+  await admin.getByRole('button', { name: 'Update' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saving' })).toBeVisible();
+
+  const later = localInput(inDays(22));
+  await admin.getByLabel('Goes live at').fill(later);
+  await admin.getByLabel('Slug').fill('new-address');
+  await admin.getByLabel('Excerpt').fill('Typed while saving');
+  release();
+  await expect(admin.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
+  await expect(admin.getByLabel('Goes live at')).toHaveValue(later);
+  await expect(admin.getByLabel('Slug')).toHaveValue('new-address');
+  await expect(admin.getByText('Press Update to move it')).toBeVisible();
+
+  await admin.getByRole('button', { name: 'Update' }).click();
+  await expect(admin.getByText('Confirmed: goes live')).toBeVisible();
+  const saved = (await site.db.prepare('SELECT slug, scheduled_for, excerpt FROM posts WHERE id = ?').bind(post.id).first<Record<string, string>>())!;
+  expect([saved.slug, localInput(saved.scheduled_for), saved.excerpt]).toEqual(['new-address', later, 'Typed while saving']);
 });

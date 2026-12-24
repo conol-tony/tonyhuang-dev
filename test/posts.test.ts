@@ -67,6 +67,31 @@ describe('slugs', () => {
     await update(hidden, { ...draft('Hidden'), slug: 'elsewhere' }, at(1));
     expect(await findRedirect(db, 'hidden', at(2))).toBeNull();
   });
+
+  it('does not hand the old address of a renamed post to a new one', async () => {
+    const post = await savePost(db, null, { ...draft('Weekly notes'), action: 'publish' }, at(0));
+    await update(post, { ...draft('Weekly notes'), slug: 'review-notes' }, at(1));
+    const newcomer = await savePost(db, null, { ...draft('Weekly notes'), action: 'publish' }, at(2));
+    expect(newcomer.slug).toBe('weekly-notes-2');
+    expect(await findRedirect(db, 'weekly-notes', at(3))).toBe('review-notes');
+  });
+
+  it('leaves room for the number in long generated slugs, so they survive the next save', async () => {
+    const title = 'x'.repeat(120);
+    const first = await savePost(db, null, draft(title), at(0));
+    const second = await savePost(db, null, draft(title), at(1));
+    expect([first.slug.length, second.slug]).toEqual([80, `${'x'.repeat(78)}-2`]);
+    const reopened = await getPost(db, second.id, at(2));
+    expect((await update(reopened!, { ...draft(title), excerpt: 'Edited', slug: reopened!.slug }, at(3))).slug).toBe(second.slug);
+  });
+
+  it('accepts a stored slug as it is, even one made under older rules', async () => {
+    const post = await savePost(db, null, draft('Old rules'), at(0));
+    const legacy = `${'y'.repeat(80)}-2`;
+    await db.prepare('UPDATE posts SET slug = ? WHERE id = ?').bind(legacy, post.id).run();
+    const stored = (await getPost(db, post.id, at(1)))!;
+    expect((await update(stored, { ...draft('Old rules'), slug: legacy }, at(2))).slug).toBe(legacy);
+  });
 });
 
 describe('visibility', () => {
@@ -169,6 +194,23 @@ describe('publication rules', () => {
     const untitled = (await listRevisions(db, post.id)).find((revision) => revision.title === '')!;
     await expect(restoreRevision(db, post.id, untitled.id, { confirmLive: true }, at(2))).rejects.toMatchObject({ status: 400 });
     expect((await getPost(db, published.id, at(3)))!.title).toBe('Now named');
+  });
+
+  it('treats an old "Untitled" placeholder version as untitled when restoring', async () => {
+    const post = await savePost(db, null, draft('', 'Early'), at(0));
+    const scheduled = await update(post, { ...draft('Planned'), action: 'schedule', scheduled_for: at(60) }, at(1));
+    const [early] = (await listRevisions(db, post.id)).filter((revision) => revision.title === '');
+    await db.prepare("UPDATE post_revisions SET title = 'Untitled' WHERE id = ?").bind(early.id).run();
+    await expect(restoreRevision(db, post.id, early.id, { base: scheduled.updated_at }, at(2))).rejects.toMatchObject({
+      status: 400,
+      details: { field: 'title' },
+    });
+    expect((await getPost(db, post.id, at(3)))!.title).toBe('Planned');
+    // On a draft it simply comes back without a title.
+    const other = await savePost(db, null, draft('Draft'), at(4));
+    await db.prepare("UPDATE post_revisions SET title = 'Untitled' WHERE post_id = ?").bind(other.id).run();
+    const [revision] = await listRevisions(db, other.id);
+    expect((await restoreRevision(db, other.id, revision.id, {}, at(5))).title).toBe('');
   });
 });
 
