@@ -63,7 +63,7 @@ Local D1 and R2 live in `.cloudflare/state`; delete that folder to start over.
 
 One-time setup:
 
-1. **R2**: enable it in the Cloudflare dashboard, then run `npx wrangler r2 bucket create tonyhuang-dev-media`. The deploy needs the bucket to exist.
+1. **R2**: the bucket `tonyhuang-dev-media` exists. In a new account, enable R2 in the Cloudflare dashboard first, then run `npx wrangler r2 bucket create tonyhuang-dev-media --update-config=false`.
 2. **D1**: the database exists. For a new one, run `npx wrangler d1 create tonyhuang-dev-db` and put its id in `cloudflare.config.ts`, `wrangler.d1.jsonc` and the `db:migrate:local` script.
 3. **Secrets**:
    ```sh
