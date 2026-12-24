@@ -1,0 +1,14 @@
+// Used only by `wrangler d1` (see the db:* scripts). The Worker itself is
+// configured in cloudflare.config.ts; keep the database id in sync.
+{
+	"name": "tonyhuang-dev",
+	"compatibility_date": "2026-12-16",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "tonyhuang-dev-db",
+			"database_id": "4839a368-2e80-4a9c-8fc5-05b174ad85c7",
+			"migrations_dir": "migrations"
+		}
+	]
+}
