@@ -99,7 +99,7 @@ export function ImageField({ label, value, onChange, alt, onAltChange, invalid }
             label="Alt text"
             value={alt ?? ''}
             disabled={decorative}
-            onChange={(text) => onAltChange(text)}
+            onChange={(text) => onAltChange(text === '' ? null : text)}
             hint={decorative ? 'Screen readers will skip this image.' : alt ? undefined : 'Describe the image for people who cannot see it.'}
           />
           <label className="check-field" htmlFor={id}>
@@ -175,7 +175,7 @@ export function ProblemBar({ problem, saving, onOverwrite, onLoadTheirs, onCopy,
       <span className="error">{problem.text}</span>
       {problem.kind === 'auth' && (
         <span>
-          <a href="/admin/login" target="_blank">
+          <a href="/admin/login" target="_blank" rel="noopener">
             Sign in again
           </a>{' '}
           (opens a new tab, your edits stay here), then save again.

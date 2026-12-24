@@ -88,13 +88,15 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     if (!backup) return null;
     const unchanged =
       JSON.stringify(backup.value.form) === JSON.stringify(formOf(initial)) &&
-      JSON.stringify(backup.value.content) === (initial?.content_json ?? '[]');
+      JSON.stringify(backup.value.content) === (initial?.content_json ?? '[]') &&
+      backup.value.scheduledFor === toLocalInput(initial?.scheduled_for ?? null);
     return unchanged ? null : backup;
   });
 
   // Edits are counted so that typing during a save still leaves the post marked unsaved.
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
+  const editsRef = useRef(0);
   const content = useRef<unknown[]>(initial ? JSON.parse(initial.content_json) : []);
   // Bumping `key` remounts the block editor with `json`, to load a recovered or newer version.
   const [editorDoc, setEditorDoc] = useState({ key: 0, json: initial?.content_json ?? '[]' });
@@ -111,7 +113,8 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   useBackup<Backup>(key, () => ({ form, content: content.current, scheduledFor }), edits, dirty);
 
   const markEdited = () => {
-    setEdits((count) => count + 1);
+    editsRef.current += 1;
+    setEdits(editsRef.current);
     firstUnsavedAt.current ??= Date.now();
     setNotice('');
     // An error about the input is out of date once the input changes; autosave picks up again.
@@ -151,18 +154,21 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       setProblem({ text: `A ${status} post needs a slug: its address would change`, kind: 'invalid', field: 'slug' });
       return;
     }
+    const nextSlug = slugify(form.slug);
     if (
       status === 'published' &&
+      action !== 'unpublish' &&
       post &&
-      slugify(form.slug) !== post.slug &&
-      !confirm(`This moves the post from /blog/${post.slug} to /blog/${slugify(form.slug)}. The old address will redirect. Continue?`)
+      nextSlug &&
+      nextSlug !== post.slug &&
+      !confirm(`This moves the post from /blog/${post.slug} to /blog/${nextSlug}. The old address will redirect. Continue?`)
     ) {
       return;
     }
 
     busy.current = true;
     setSaving(true);
-    const editsAtStart = edits;
+    const editsAtStart = editsRef.current;
     try {
       const saved = await send<Post>(post ? 'PUT' : 'POST', `/api/admin/posts${post ? `/${post.id}` : ''}`, {
         ...form,
@@ -189,9 +195,10 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
       setForm((current) => ({ ...current, slug: saved.slug }));
       if (saved.scheduled_for) setScheduledFor(toLocalInput(saved.scheduled_for));
       setSavedEdits(editsAtStart);
-      if (editsAtStart === edits) {
+      if (editsAtStart === editsRef.current) {
         firstUnsavedAt.current = null;
         clearBackup(backupKey(saved.id));
+        setRecovery(null);
       }
       setProblem(null);
       setNotice(action === 'schedule' && saved.scheduled_for ? `Scheduled for ${formatLocal(saved.scheduled_for)}` : DONE[action]);
@@ -227,7 +234,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     try {
       const copy = await send<Post>('POST', '/api/admin/posts', {
         ...form,
-        title: `${form.title || 'Untitled'} (my version)`,
+        title: `${(form.title || 'Untitled').slice(0, 285)} (my version)`,
         slug: '',
         tags: parseTags(form.tags),
         content: content.current,
@@ -242,7 +249,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
     if (!post || !confirm(`Delete “${post.title || 'Untitled'}” and its history? This cannot be undone.`)) return;
     try {
       await send('DELETE', `/api/admin/posts/${post.id}`);
-      setSavedEdits(edits);
+      setSavedEdits(editsRef.current);
       clearBackup(key);
       // Let the leave warning detach before navigating.
       setTimeout(() => location.assign('/admin'));
@@ -311,9 +318,10 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
               setPost(current);
               load(current, null);
               setAutoSlug(false);
-              setSavedEdits(edits);
+              setSavedEdits(editsRef.current);
               firstUnsavedAt.current = null;
               clearBackup(key);
+              setRecovery(null);
               setProblem(null);
               setNotice('Loaded the latest saved version');
             }}

@@ -44,7 +44,7 @@ export function alt(body: Body, key: string): string | null {
   const value = body[key];
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string') throw new HttpError(400, `${key} must be text`);
-  return value.trim().slice(0, 500);
+  return value === '' ? '' : value.trim().slice(0, 500) || null;
 }
 
 export function tags(body: Body): string[] {

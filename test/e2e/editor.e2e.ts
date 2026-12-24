@@ -163,3 +163,78 @@ test('fixing an invalid field lets autosave carry on', async ({ admin, site, cre
     })
     .toBe('https://example.com/cover.jpg');
 });
+
+test('cover and inline image alt text can be edited, cleared, or marked decorative', async ({ admin, site, createPost }) => {
+  const uploadRes = await admin.request.post('/api/admin/media', {
+    headers: { origin: site.url },
+    multipart: {
+      file: { name: 'inline.png', mimeType: 'image/png', buffer: readFileSync('public/og.png') },
+      width: '1200',
+      height: '630',
+    },
+  });
+  const { url: imgUrl } = (await uploadRes.json()) as { url: string };
+  const post = await createPost({
+    title: 'Images with alt text',
+    action: 'publish',
+    cover_url: imgUrl,
+    content: [{ type: 'image', props: { url: imgUrl, caption: 'Visible caption' } }],
+  });
+
+  await admin.goto(`/admin/posts/${post.id}`);
+  const altInput = admin.getByLabel('Alt text');
+  const decorative = admin.getByLabel('Decorative, no description needed');
+  await altInput.fill('First draft alt');
+  // Clearing the input must leave it enabled and unchecked (not silently flip to decorative).
+  await altInput.fill('');
+  await expect(altInput).toBeEnabled();
+  await expect(decorative).not.toBeChecked();
+  await altInput.fill('Cover description');
+
+  // Set inline image alt text via the BlockNote formatting toolbar.
+  await admin.locator('.bn-editor img').first().click();
+  await admin.getByRole('button', { name: /Alt text/i }).click();
+  const inlineAlt = admin.locator('.alt-popover input:not([type="checkbox"])');
+  await inlineAlt.fill('Inline diagram');
+  await inlineAlt.press('Enter');
+
+  await admin.getByRole('button', { name: 'Update' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
+  await admin.goto(`/blog/${post.slug}`);
+  await expect(admin.locator('img.cover')).toHaveAttribute('alt', 'Cover description');
+  await expect(admin.locator('img.cover')).toHaveAttribute('width', '1200');
+  await expect(admin.locator('.prose img').first()).toHaveAttribute('alt', 'Inline diagram');
+  await expect(admin.locator('.prose img').first()).toHaveAttribute('width', '1200');
+  await expect(admin.locator('.prose img').first()).toHaveAttribute('height', '630');
+});
+
+test('project and profile editors keep local backups across a reload', async ({ admin, site }) => {
+  const project = await api<{ id: string }>(admin.request, site.url, 'POST', '/api/admin/projects', {
+    title: 'Backup project',
+    status: 'draft',
+    sort_order: 10,
+    content: [],
+  });
+  await admin.goto(`/admin/projects/${project.id}`);
+  await admin.getByLabel('Summary').fill('Unsaved project summary');
+  await admin.waitForTimeout(1000);
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await admin.reload();
+  await expect(admin.locator('.problem.recovery')).toBeVisible();
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Summary')).toHaveValue('Unsaved project summary');
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
+  await admin.goto('/admin/profile');
+  await admin.getByLabel('Location').fill('Unsaved city');
+  await admin.waitForTimeout(1000);
+  admin.once('dialog', (dialog) => void dialog.accept());
+  await admin.reload();
+  await expect(admin.locator('.problem.recovery')).toBeVisible();
+  await admin.getByRole('button', { name: 'Bring them back' }).click();
+  await expect(admin.getByLabel('Location')).toHaveValue('Unsaved city');
+  await admin.getByRole('button', { name: 'Save' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+});

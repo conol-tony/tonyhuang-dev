@@ -361,10 +361,14 @@
 }
 
 .block-editor [data-content-type='heading'][data-level='2'] {
-  --level: 24px;
+  --level: 25px;
 }
 
-.block-editor [data-content-type='heading']:is([data-level='3'], [data-level='4'], [data-level='5'], [data-level='6']) {
+.block-editor [data-content-type='heading'][data-level='3'] {
+  --level: 22px;
+}
+
+.block-editor [data-content-type='heading']:is([data-level='4'], [data-level='5'], [data-level='6']) {
   --level: 20px;
 }
 

@@ -288,10 +288,12 @@ describe('saving', () => {
     await expect(savePost(db, null, { title: 'A', ...body })).rejects.toMatchObject({ status });
   });
 
-  it('stores alt text, with an empty one meaning decorative', async () => {
+  it('stores alt text, with an empty one meaning decorative and spaces meaning unwritten', async () => {
     const post = await savePost(db, null, { ...draft('A'), cover_url: '/media/a.png', cover_alt: ' A cat ' });
     expect(post.cover_alt).toBe('A cat');
-    expect((await update(post, { ...draft('A'), cover_url: '/media/a.png', cover_alt: '' })).cover_alt).toBe('');
+    const unwritten = await update(post, { ...draft('A'), cover_url: '/media/a.png', cover_alt: '   ' });
+    expect(unwritten.cover_alt).toBeNull();
+    expect((await update(unwritten, { ...draft('A'), cover_url: '/media/a.png', cover_alt: '' })).cover_alt).toBe('');
   });
 
   it('emits image sizes recorded at upload', async () => {

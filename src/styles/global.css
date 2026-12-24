@@ -279,7 +279,7 @@ main {
   margin-top: 24px;
 }
 
-.project-list li {
+.project-list > li {
   display: flex;
   flex-direction: column;
   padding: 24px;
@@ -288,6 +288,7 @@ main {
 }
 
 .project-list img {
+  width: 100%;
   aspect-ratio: 16 / 9;
   margin-bottom: 20px;
   border-radius: 3px;

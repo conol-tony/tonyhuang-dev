@@ -7,10 +7,14 @@ import {
   ImageField,
   PreviewButton,
   ProblemBar,
+  RecoveryBar,
   UploadStatus,
   UrlField,
+  clearBackup,
   parseTags,
+  readBackup,
   toProblem,
+  useBackup,
   useLeaveWarning,
   type Problem,
 } from './fields';
@@ -27,6 +31,13 @@ const formOf = (project: Project | null) => ({
   sort_order: String(project?.sort_order ?? 0),
 });
 
+interface Backup {
+  form: ReturnType<typeof formOf>;
+  content: unknown[];
+}
+
+const backupKey = (id: string | undefined) => `tonyhuang.dev/project/${id ?? 'new'}`;
+
 export default function ProjectEditor({ project: initial }: { project: Project | null }) {
   const [project, setProject] = useState(initial);
   const [form, setForm] = useState(() => formOf(initial));
@@ -35,15 +46,27 @@ export default function ProjectEditor({ project: initial }: { project: Project |
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [recovery, setRecovery] = useState(() => {
+    const backup = readBackup<Backup>(backupKey(initial?.id));
+    if (!backup) return null;
+    const unchanged =
+      JSON.stringify(backup.value.form) === JSON.stringify(formOf(initial)) &&
+      JSON.stringify(backup.value.content) === (initial?.content_json ?? '[]');
+    return unchanged ? null : backup;
+  });
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
+  const editsRef = useRef(0);
   const uploads = useUploads();
   const dirty = edits !== savedEdits;
+  const key = backupKey(project?.id);
   useLeaveWarning(dirty);
+  useBackup<Backup>(key, () => ({ form, content: content.current }), edits, dirty);
 
   const status = project?.status ?? 'draft';
   const markEdited = () => {
-    setEdits((count) => count + 1);
+    editsRef.current += 1;
+    setEdits(editsRef.current);
     setNotice('');
     setProblem((current) => (current?.kind === 'invalid' ? null : current));
   };
@@ -55,7 +78,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
   const save = async (nextStatus: Project['status'], { overwrite = false } = {}) => {
     if (uploads.pending) return;
     setSaving(true);
-    const editsAtStart = edits;
+    const editsAtStart = editsRef.current;
     try {
       const saved = await send<Project>(project ? 'PUT' : 'POST', `/api/admin/projects${project ? `/${project.id}` : ''}`, {
         ...form,
@@ -65,10 +88,17 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         status: nextStatus,
         base_updated_at: overwrite ? problem?.current?.updated_at : project?.updated_at,
       });
-      if (!project) history.replaceState(null, '', `/admin/projects/${saved.id}`);
+      if (!project) {
+        history.replaceState(null, '', `/admin/projects/${saved.id}`);
+        clearBackup(backupKey(undefined));
+      }
       setProject(saved);
       setForm((current) => ({ ...current, slug: saved.slug }));
       setSavedEdits(editsAtStart);
+      if (editsAtStart === editsRef.current) {
+        clearBackup(backupKey(saved.id));
+        setRecovery(null);
+      }
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
@@ -82,7 +112,8 @@ export default function ProjectEditor({ project: initial }: { project: Project |
     if (!project || !confirm(`Delete “${project.title}”? This cannot be undone.`)) return;
     try {
       await send('DELETE', `/api/admin/projects/${project.id}`);
-      setSavedEdits(edits);
+      setSavedEdits(editsRef.current);
+      clearBackup(key);
       setTimeout(() => location.assign('/admin/projects'));
     } catch (error) {
       setProblem(toProblem(error));
@@ -112,6 +143,22 @@ export default function ProjectEditor({ project: initial }: { project: Project |
             </button>
           )}
         </div>
+        {recovery && (
+          <RecoveryBar
+            savedAt={recovery.savedAt}
+            onRestore={() => {
+              setForm(recovery.value.form);
+              content.current = recovery.value.content;
+              setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(recovery.value.content) }));
+              setRecovery(null);
+              markEdited();
+            }}
+            onDiscard={() => {
+              clearBackup(key);
+              setRecovery(null);
+            }}
+          />
+        )}
         {problem && (
           <ProblemBar
             problem={problem}
@@ -123,7 +170,8 @@ export default function ProjectEditor({ project: initial }: { project: Project |
               setForm(formOf(current));
               content.current = JSON.parse(current.content_json);
               setEditorDoc((doc) => ({ key: doc.key + 1, json: current.content_json }));
-              setSavedEdits(edits);
+              setSavedEdits(editsRef.current);
+              clearBackup(key);
               setProblem(null);
               setNotice('Loaded the latest saved version');
             }}

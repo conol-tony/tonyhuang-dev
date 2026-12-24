@@ -2,7 +2,20 @@ import { useRef, useState } from 'react';
 import type { Profile } from '../../lib/profile';
 import BlockEditor from './BlockEditor';
 import { send, uploadImage, useUploads } from './client';
-import { Field, ProblemBar, UploadStatus, UrlField, normalizeUrl, toProblem, useLeaveWarning, type Problem } from './fields';
+import {
+  Field,
+  ProblemBar,
+  RecoveryBar,
+  UploadStatus,
+  UrlField,
+  clearBackup,
+  normalizeUrl,
+  readBackup,
+  toProblem,
+  useBackup,
+  useLeaveWarning,
+  type Problem,
+} from './fields';
 
 const formOf = (profile: Profile) => ({
   name: profile.name,
@@ -12,6 +25,13 @@ const formOf = (profile: Profile) => ({
   links: profile.links,
 });
 
+interface Backup {
+  form: ReturnType<typeof formOf>;
+  bio: unknown[];
+}
+
+const BACKUP_KEY = 'tonyhuang.dev/profile';
+
 export default function ProfileEditor({ profile: initial }: { profile: Profile }) {
   const [profile, setProfile] = useState(initial);
   const [form, setForm] = useState(() => formOf(initial));
@@ -20,15 +40,26 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [recovery, setRecovery] = useState(() => {
+    const backup = readBackup<Backup>(BACKUP_KEY);
+    if (!backup) return null;
+    const unchanged =
+      JSON.stringify(backup.value.form) === JSON.stringify(formOf(initial)) &&
+      JSON.stringify(backup.value.bio) === initial.bio_json;
+    return unchanged ? null : backup;
+  });
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
+  const editsRef = useRef(0);
   const [photoMessage, setPhotoMessage] = useState('');
   const uploads = useUploads();
   const dirty = edits !== savedEdits;
   useLeaveWarning(dirty);
+  useBackup<Backup>(BACKUP_KEY, () => ({ form, bio: bio.current }), edits, dirty);
 
   const markEdited = () => {
-    setEdits((count) => count + 1);
+    editsRef.current += 1;
+    setEdits(editsRef.current);
     setNotice('');
     setProblem((current) => (current?.kind === 'invalid' ? null : current));
   };
@@ -42,7 +73,7 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
   const save = async ({ overwrite = false } = {}) => {
     if (uploads.pending) return;
     setSaving(true);
-    const editsAtStart = edits;
+    const editsAtStart = editsRef.current;
     try {
       const saved = await send<Profile>('PUT', '/api/admin/profile', {
         ...form,
@@ -51,6 +82,10 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
       });
       setProfile(saved);
       setSavedEdits(editsAtStart);
+      if (editsAtStart === editsRef.current) {
+        clearBackup(BACKUP_KEY);
+        setRecovery(null);
+      }
       setProblem(null);
       setNotice('Saved');
     } catch (error) {
@@ -84,6 +119,22 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
         <button className="button primary" disabled={saving || uploads.pending > 0} onClick={() => void save()}>
           Save
         </button>
+        {recovery && (
+          <RecoveryBar
+            savedAt={recovery.savedAt}
+            onRestore={() => {
+              setForm(recovery.value.form);
+              bio.current = recovery.value.bio;
+              setEditorDoc((doc) => ({ key: doc.key + 1, json: JSON.stringify(recovery.value.bio) }));
+              setRecovery(null);
+              markEdited();
+            }}
+            onDiscard={() => {
+              clearBackup(BACKUP_KEY);
+              setRecovery(null);
+            }}
+          />
+        )}
         {problem && (
           <ProblemBar
             problem={problem}
@@ -95,7 +146,8 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
               setForm(formOf(current));
               bio.current = JSON.parse(current.bio_json);
               setEditorDoc((doc) => ({ key: doc.key + 1, json: current.bio_json }));
-              setSavedEdits(edits);
+              setSavedEdits(editsRef.current);
+              clearBackup(BACKUP_KEY);
               setProblem(null);
               setNotice('Loaded the latest saved version');
             }}
