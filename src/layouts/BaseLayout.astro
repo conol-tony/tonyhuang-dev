@@ -1,18 +1,21 @@
 ---
 import '../styles/global.css';
-import { SITE, NAV, FOOTER_NAV } from '../consts';
+import { NAV, SITE } from '../consts';
 
 interface Props {
   title?: string;
   description?: string;
-  /** Optional descendant title prefix for <title> on home. */
-  home?: boolean;
+  image?: string | null;
+  article?: boolean;
+  /** For admin previews: keep out of search engines and off the canonical URL. */
+  preview?: boolean;
 }
 
-const { title, description = SITE.description, home = false } = Astro.props;
-const path = Astro.url.pathname;
+const { title, description = SITE.description, image, article = false, preview = false } = Astro.props;
+const path = Astro.url.pathname.replace(/(.)\/$/, '$1');
 const pageTitle = title ? `${title} — ${SITE.title}` : SITE.title;
-const canonical = new URL(path, Astro.site ?? SITE.url).toString();
+const canonical = new URL(path, SITE.url).href;
+const isCurrent = (href: string) => path === href || (href !== '/' && path.startsWith(`${href}/`));
 ---
 
 <!doctype html>
@@ -22,48 +25,35 @@ const canonical = new URL(path, Astro.site ?? SITE.url).toString();
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" />
-    <meta name="generator" content={Astro.generator} />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
-    <link rel="alternate" type="application/rss+xml" title={`${SITE.title} — Writing`} href="/rss.xml" />
-    <meta property="og:title" content={pageTitle} />
+    {preview ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    <link rel="alternate" type="application/rss+xml" title={SITE.title} href="/rss.xml" />
+    <meta property="og:title" content={title ?? SITE.title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    <meta property="og:type" content={home ? 'website' : 'article'} />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    {image && <meta property="og:image" content={new URL(image, SITE.url).href} />}
+    <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
   </head>
   <body>
+    <slot name="banner" />
     <header class="site-header">
       <a class="wordmark" href="/">{SITE.title}</a>
-      <nav>
+      <nav aria-label="Main">
         {
-          NAV.map((item) => (
-            <a
-              href={item.href}
-              aria-current={path.startsWith(item.href) ? 'page' : undefined}
-            >
-              {item.label}
+          NAV.map(({ href, label }) => (
+            <a href={href} aria-current={isCurrent(href) ? 'page' : undefined}>
+              {label}
             </a>
           ))
         }
       </nav>
     </header>
-
-    <main>
-      <slot />
-    </main>
-
+    <main><slot /></main>
     <footer class="site-footer">
-      <span>© {new Date().getFullYear()} {SITE.author}</span>
-      <span class="footer-links">
-        {
-          FOOTER_NAV.map((item) => (
-            <a href={item.href}>{item.label}</a>
-          ))
-        }
-        <a href={`mailto:${SITE.email}`}>Email</a>
-      </span>
+      <span>© {new Date().getFullYear()} {SITE.title}</span>
+      <a href="/rss.xml">RSS</a>
     </footer>
   </body>
 </html>

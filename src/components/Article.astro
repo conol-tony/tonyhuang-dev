@@ -1,0 +1,33 @@
+---
+import { liveDate, type Post } from '../lib/posts';
+import { formatDate, readingMinutes } from '../lib/text';
+
+interface Props {
+  post: Post;
+  author: string;
+}
+
+const { post, author } = Astro.props;
+---
+
+<article>
+  <header class="article-header">
+    <h1>{post.title}</h1>
+    {post.excerpt && <p class="standfirst">{post.excerpt}</p>}
+    <p class="byline">
+      <a href="/">{author}</a>
+      <span class="meta">
+        <time datetime={liveDate(post)}>{formatDate(liveDate(post))}</time> · {readingMinutes(post.word_count)} min read
+      </span>
+    </p>
+  </header>
+  {post.cover_url && <img class="cover" src={post.cover_url} alt="" />}
+  <div class="prose" set:html={post.html} />
+  {
+    post.tags.length > 0 && (
+      <ul class="tags" aria-label="Tags">
+        {post.tags.map((tag) => <li>{tag}</li>)}
+      </ul>
+    )
+  }
+</article>

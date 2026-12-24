@@ -1,0 +1,13 @@
+---
+import { env } from 'cloudflare:workers';
+import ProjectDetail from '../../components/ProjectDetail.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getPublishedProject } from '../../lib/projects';
+
+const project = await getPublishedProject(env.DB, Astro.params.slug!);
+if (!project) return new Response(null, { status: 404 });
+---
+
+<BaseLayout title={project.title} description={project.summary || undefined} image={project.image_url}>
+  <ProjectDetail project={project} />
+</BaseLayout>

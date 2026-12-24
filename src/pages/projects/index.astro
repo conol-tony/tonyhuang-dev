@@ -1,48 +1,13 @@
 ---
+import { env } from 'cloudflare:workers';
+import ProjectList from '../../components/ProjectList.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { projects } from '../../data/projects';
+import { listPublishedProjects } from '../../lib/projects';
 
-const groups = [
-  { status: 'now', heading: 'Now' },
-  { status: 'shipped', heading: 'Shipped' },
-  { status: 'past', heading: 'Past' },
-] as const;
-
-const byStatus = (status: string) => projects.filter((p) => p.status === status);
+const projects = await listPublishedProjects(env.DB);
 ---
 
-<BaseLayout title="Projects" description="Projects by Tony Huang.">
-  <h1>Projects</h1>
-  <p class="lede">Things I’m building, and things I’ve shipped.</p>
-
-  {
-    groups.map((group) => {
-      const items = byStatus(group.status);
-      return (
-        items.length > 0 && (
-          <>
-            <h2>{group.heading}</h2>
-            <ul class="entry-list">
-              {items.map((project) => (
-                <li class="entry">
-                  <a
-                    class="entry-title"
-                    href={project.href ?? project.repo ?? '#'}
-                  >
-                    {project.name}
-                  </a>
-                  <p class="entry-desc">{project.description}</p>
-                  {project.repo && project.href && (
-                    <p class="entry-meta">
-                      <a href={project.repo}>Source</a>
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
-        )
-      );
-    })
-  }
+<BaseLayout title="Projects">
+  <h1 class="page-title">Projects</h1>
+  {projects.length > 0 ? <ProjectList projects={projects} /> : <p class="empty">Nothing published yet.</p>}
 </BaseLayout>

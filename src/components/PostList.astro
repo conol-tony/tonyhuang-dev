@@ -1,26 +1,27 @@
 ---
-import { formatDate, readingTime } from '../lib/reading-time';
+import { liveDate, type PostSummary } from '../lib/posts';
+import { formatDate, readingMinutes } from '../lib/text';
 
 interface Props {
-  posts: any[];
+  posts: PostSummary[];
+  heading?: 'h2' | 'h3';
 }
 
-const { posts } = Astro.props;
+const { posts, heading: Heading = 'h2' } = Astro.props;
 ---
 
-<ul class="entry-list">
+<ul class="post-list">
   {
     posts.map((post) => (
-      <li class="entry">
-        <a class="entry-title" href={`/writing/${post.id}/`}>
-          {post.data.title}
+      <li>
+        <a href={`/blog/${post.slug}`}>
+          <Heading>{post.title}</Heading>
+          {post.excerpt && <p class="excerpt">{post.excerpt}</p>}
         </a>
-        <p class="entry-meta">
-          {formatDate(post.data.pubDate)} · {readingTime(post.body)} min read
+        <p class="meta">
+          <time datetime={liveDate(post)}>{formatDate(liveDate(post))}</time> · {readingMinutes(post.word_count)} min read
         </p>
-        <p class="entry-desc">{post.data.description}</p>
       </li>
     ))
   }
-  {posts.length === 0 && <li class="entry muted">Nothing here yet.</li>}
 </ul>

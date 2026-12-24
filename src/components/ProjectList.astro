@@ -1,0 +1,32 @@
+---
+import type { Project } from '../lib/projects';
+
+interface Props {
+  projects: Project[];
+  heading?: 'h2' | 'h3';
+}
+
+const { projects, heading: Heading = 'h2' } = Astro.props;
+// A project with something written about it gets its own page; otherwise the card links straight out.
+const target = (project: Project) =>
+  project.html ? `/projects/${project.slug}` : (project.url ?? project.repo_url ?? `/projects/${project.slug}`);
+---
+
+<ul class="project-list">
+  {
+    projects.map((project) => (
+      <li>
+        {project.image_url && <img src={project.image_url} alt="" loading="lazy" />}
+        <Heading>
+          <a href={target(project)}>{project.title}</a>
+        </Heading>
+        {project.summary && <p>{project.summary}</p>}
+        <p class="meta">
+          {project.tags.map((tag) => <span>{tag}</span>)}
+          {project.url && <a href={project.url}>Website</a>}
+          {project.repo_url && <a href={project.repo_url}>Source</a>}
+        </p>
+      </li>
+    ))
+  }
+</ul>
