@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Post, PostAction } from '../../lib/posts';
 import { effectiveStatus } from '../../lib/status';
-import { slugify } from '../../lib/text';
+import { MAX_SLUG, slugify } from '../../lib/text';
 import BlockEditor from './BlockEditor';
 import { send, useUploads } from './client';
 import {
@@ -79,7 +79,13 @@ function toLocalInput(iso: string | null): string {
 
 const fromLocalInput = (value: string) => (value ? new Date(value).toISOString() : null);
 const formatLocal = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** True when `slug` is what `resolveSlug` would generate for `titleSlug`, with or without a `-N` suffix. */
+function slugMatchesTitle(slug: string, titleSlug: string): boolean {
+  if (slug === titleSlug) return true;
+  const match = slug.match(/^(.+)-(\d+)$/);
+  return !!match && match[1] === slugify(titleSlug, MAX_SLUG - match[2].length - 1);
+}
 
 export default function PostEditor({ post: initial }: { post: Post | null }) {
   const [post, setPost] = useState(initial);
@@ -152,8 +158,8 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
   };
 
   const titleSlug = slugify(form.title);
-  // The server adds -2, -3… when a slug is taken, so once saved, the stored slug is the truth.
-  const savedSlugFollowsTitle = !!post && !!titleSlug && new RegExp(`^${escapeRegExp(titleSlug)}(-\\d+)?$`).test(post.slug);
+  // The server adds -2, -3… when a slug is taken (shortening long slugs to fit), so once saved, the stored slug is the truth.
+  const savedSlugFollowsTitle = !!post && !!titleSlug && slugMatchesTitle(post.slug, titleSlug);
   const shownSlug = autoSlug ? (savedSlugFollowsTitle ? post!.slug : titleSlug || form.slug) : form.slug;
   const slugPending = autoSlug && (!post || !savedSlugFollowsTitle);
 
@@ -202,7 +208,7 @@ export default function PostEditor({ post: initial }: { post: Post | null }) {
               ? fromLocalInput(scheduledFor)
               : post.scheduled_for
             : null,
-        base_updated_at: overwrite ? problem?.current?.updated_at : post?.updated_at,
+        base_updated_at: overwrite ? problem?.current?.updated_at : (staleBase.current ?? post?.updated_at),
       });
       const unchanged = editsAtStart === editsRef.current;
       if (!post) history.replaceState(null, '', `/admin/posts/${saved.id}`);

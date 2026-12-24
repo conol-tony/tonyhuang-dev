@@ -78,7 +78,7 @@ export default function ProfileEditor({ profile: initial }: { profile: Profile }
       const saved = await send<Profile>('PUT', '/api/admin/profile', {
         ...form,
         bio: bio.current,
-        base_updated_at: overwrite ? problem?.current?.updated_at : profile.updated_at,
+        base_updated_at: overwrite ? problem?.current?.updated_at : (staleBase.current ?? profile.updated_at),
       });
       setProfile(saved);
       setSavedEdits(editsAtStart);

@@ -275,13 +275,16 @@ test('recovered edits made on an older version ask before replacing newer work',
   const problem = reopened.getByRole('alert').filter({ hasText: 'older version' });
   await expect(problem).toBeVisible();
 
-  // No autosave while the choice is open.
+  // No autosave while the choice is open, and pressing Save draft still gets a conflict instead of overwriting.
   await reopened.waitForTimeout(12_000);
   const title = async () => (await site.db.prepare('SELECT title FROM posts WHERE id = ?').bind(post.id).first<{ title: string }>())!.title;
   expect(await title()).toBe('Newer title');
+  await reopened.getByRole('button', { name: 'Save draft' }).click();
+  await expect(reopened.getByRole('alert')).toContainText(/changed/i);
+  expect(await title()).toBe('Newer title');
 
   reopened.once('dialog', (dialog) => void dialog.accept());
-  await problem.getByRole('button', { name: 'Load theirs' }).click();
+  await reopened.getByRole('alert').getByRole('button', { name: 'Load theirs' }).click();
   await expect(reopened.getByLabel('Title', { exact: true })).toHaveValue('Newer title');
   await expect.poll(() => backups(reopened, `post/${post.id}`)).toHaveLength(0);
 });
@@ -348,4 +351,14 @@ test('edits to the time and slug made while Update is saving are kept', async ({
   await expect(admin.getByText('Confirmed: goes live')).toBeVisible();
   const saved = (await site.db.prepare('SELECT slug, scheduled_for, excerpt FROM posts WHERE id = ?').bind(post.id).first<Record<string, string>>())!;
   expect([saved.slug, localInput(saved.scheduled_for), saved.excerpt]).toEqual(['new-address', later, 'Typed while saving']);
+});
+
+test('a duplicate long title shows its shortened -2 slug after saving', async ({ admin, createPost }) => {
+  const longTitle = 'z'.repeat(100);
+  await createPost({ title: longTitle });
+  await admin.goto('/admin/posts/new');
+  await admin.getByLabel('Title', { exact: true }).fill(longTitle);
+  await admin.getByRole('button', { name: 'Save draft' }).click();
+  await expect(admin.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expect(admin.getByLabel('Slug')).toHaveValue(`${'z'.repeat(78)}-2`);
 });

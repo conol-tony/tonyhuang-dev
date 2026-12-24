@@ -93,7 +93,7 @@ export default function ProjectEditor({ project: initial }: { project: Project |
         sort_order: Number(form.sort_order),
         content: content.current,
         status: nextStatus,
-        base_updated_at: overwrite ? problem?.current?.updated_at : project?.updated_at,
+        base_updated_at: overwrite ? problem?.current?.updated_at : (staleBase.current ?? project?.updated_at),
       });
       const unchanged = editsAtStart === editsRef.current;
       if (!project) history.replaceState(null, '', `/admin/projects/${saved.id}`);
