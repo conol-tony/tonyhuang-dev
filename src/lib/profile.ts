@@ -46,7 +46,7 @@ export async function saveProfile(db: D1Database, body: input.Body, now = nowIso
     name,
     headline: input.text(body, 'headline', 300),
     bio_json: json,
-    bio_html: renderDocument(blocks, await documentImageSizes(db, blocks)).html,
+    bio_html: (await renderDocument(blocks, await documentImageSizes(db, blocks))).html,
     avatar_url: input.url(body, 'avatar_url', 'The photo URL'),
     location: input.text(body, 'location', 120),
     links: input.links(body),

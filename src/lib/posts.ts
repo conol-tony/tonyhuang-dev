@@ -311,7 +311,7 @@ export async function savePost(db: D1Database, id: string | null, body: input.Bo
     throw new HttpError(400, `A ${existing.status} post needs a slug: its address would change`, { field: 'slug' });
   }
   const { blocks, json } = input.document(body);
-  const { html, wordCount } = renderDocument(blocks, await documentImageSizes(db, blocks));
+  const { html, wordCount } = await renderDocument(blocks, await documentImageSizes(db, blocks));
 
   const post: Post = {
     id: postId,
@@ -380,7 +380,7 @@ export async function restoreRevision(
   }
   // Rendered again so that old versions pick up renderer fixes.
   const blocks = JSON.parse(revision.content_json);
-  const { html, wordCount } = renderDocument(blocks, await documentImageSizes(db, blocks));
+  const { html, wordCount } = await renderDocument(blocks, await documentImageSizes(db, blocks));
   const post: Post = {
     ...existing,
     // Older versions stored "Untitled" for a post without a title; it is not a title readers should see.

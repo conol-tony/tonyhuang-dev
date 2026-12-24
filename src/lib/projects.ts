@@ -90,7 +90,7 @@ export async function saveProject(
     title,
     summary: input.text(body, 'summary', 600),
     content_json: json,
-    html: renderDocument(blocks, await documentImageSizes(db, blocks)).html,
+    html: (await renderDocument(blocks, await documentImageSizes(db, blocks))).html,
     url: input.url(body, 'url', 'Website'),
     repo_url: input.url(body, 'repo_url', 'Source code'),
     image_url: input.url(body, 'image_url', 'The image URL'),

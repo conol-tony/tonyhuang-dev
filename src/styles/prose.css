@@ -1,5 +1,23 @@
 /* Typography for HTML produced by src/lib/render.ts. */
 
+:root {
+  /* Code colours, after GitHub's light theme: all at least 4.5:1 on --wash. The editor loads this file too. */
+  --code-foreground: var(--text);
+  --code-background: var(--wash);
+  --code-token-keyword: #c21f2c;
+  --code-token-string: #0a3069;
+  --code-token-string-expression: #0a3069;
+  --code-token-constant: #0550ae;
+  --code-token-function: #7a3fd1;
+  --code-token-parameter: #953800;
+  --code-token-comment: #5f6872;
+  --code-token-punctuation: var(--text);
+  --code-token-link: #0550ae;
+  --code-token-inserted: #116329;
+  --code-token-deleted: #a40e26;
+  --code-token-changed: #953800;
+}
+
 .prose {
   font-family: var(--serif);
   font-size: 20px;
@@ -150,6 +168,55 @@
   padding: 0;
   background: none;
   font-size: 15px;
+}
+
+/* Kinds of token from src/lib/highlight.ts. */
+.prose .token-keyword {
+  color: var(--code-token-keyword);
+}
+
+.prose .token-string {
+  color: var(--code-token-string);
+}
+
+.prose .token-string-expression {
+  color: var(--code-token-string-expression);
+}
+
+.prose .token-constant {
+  color: var(--code-token-constant);
+}
+
+.prose .token-function {
+  color: var(--code-token-function);
+}
+
+.prose .token-parameter {
+  color: var(--code-token-parameter);
+}
+
+.prose .token-comment {
+  color: var(--code-token-comment);
+}
+
+.prose .token-punctuation {
+  color: var(--code-token-punctuation);
+}
+
+.prose .token-link {
+  color: var(--code-token-link);
+}
+
+.prose .token-inserted {
+  color: var(--code-token-inserted);
+}
+
+.prose .token-deleted {
+  color: var(--code-token-deleted);
+}
+
+.prose .token-changed {
+  color: var(--code-token-changed);
 }
 
 .prose figure {

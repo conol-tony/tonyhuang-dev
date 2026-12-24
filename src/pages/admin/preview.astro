@@ -23,7 +23,7 @@ try {
 }
 
 const { blocks } = input.document(data);
-const { html, wordCount } = renderDocument(blocks, await documentImageSizes(env.DB, blocks));
+const { html, wordCount } = await renderDocument(blocks, await documentImageSizes(env.DB, blocks));
 const text = (key: string) => (typeof data[key] === 'string' ? (data[key] as string).trim() : '');
 const link = (key: string) => {
   const value = text(key);

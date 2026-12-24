@@ -60,6 +60,32 @@ test('a scheduled post that is due shows as published, and restoring it asks fir
   await expect(row.locator('.badge')).toHaveText('published');
 });
 
+test('code is highlighted the same in the editor, the preview and the published post', async ({ admin, createPost }) => {
+  const post = await createPost({
+    title: 'Highlighted code',
+    action: 'publish',
+    content: [
+      { type: 'codeBlock', props: { language: 'typescript' }, content: [text('const answer = 42;')] },
+      { type: 'codeBlock', props: { language: 'text' }, content: [text('const plain = 1;')] },
+    ],
+  });
+  const color = (selector: string) =>
+    admin.locator(selector).filter({ hasText: 'const' }).first().evaluate((node) => getComputedStyle(node).color);
+
+  await admin.goto(`/blog/${post.slug}`);
+  await expect(admin.locator('pre .token-keyword').first()).toHaveText(/^const/);
+  await expect(admin.locator('pre').nth(1).locator('span')).toHaveCount(0);
+  const published = await color('pre .token-keyword');
+  expect(published).not.toBe(await color('pre code'));
+
+  await admin.goto(`/admin/posts/${post.id}/preview`);
+  await expect(admin.locator('pre .token-keyword').first()).toBeVisible();
+
+  await admin.goto(`/admin/posts/${post.id}`);
+  await expect(admin.locator('.bn-editor pre span').filter({ hasText: 'const' }).first()).toBeVisible();
+  expect(await color('.bn-editor pre span')).toBe(published);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

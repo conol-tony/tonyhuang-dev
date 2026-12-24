@@ -1,6 +1,9 @@
 import { ServerBlockNoteEditor } from '@blocknote/server-util';
+import { createCssVariablesTheme } from '@shikijs/core';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { editorSchema } from '../src/components/admin/schema';
+import { CODE_LANGUAGES } from '../src/lib/highlight';
 import { documentText, renderBlocks, renderDocument, safeUrl } from '../src/lib/render';
 import { paragraph } from './helpers';
 
@@ -94,12 +97,89 @@ describe('renderBlocks', () => {
     expect(renderBlocks([{ type: 'image', props: { url: '/b.png', previewWidth: 600 } }], sizes)).toContain('width="600" loading');
   });
 
-  it('counts the words of nested blocks and tables', () => {
+  it('counts the words of nested blocks and tables', async () => {
     const doc = [
       { ...paragraph('one two'), children: [paragraph('three')] },
       { type: 'table', content: { rows: [{ cells: [[text('four')], [text('five')]] }] } },
     ];
-    expect(renderDocument(doc).wordCount).toBe(5);
+    expect((await renderDocument(doc)).wordCount).toBe(5);
+  });
+});
+
+describe('code blocks', () => {
+  const code = async (language: string | undefined, content: string) =>
+    (await renderDocument([{ type: 'codeBlock', props: { language }, content: [text(content)] }])).html;
+  const plain = (html: string) =>
+    html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+
+  it('highlights TypeScript with class names only', async () => {
+    const html = await code('typescript', 'const name: string = "x"; // done');
+    expect(html).toMatch(/^<pre><code class="language-typescript"><span class="token-keyword">const /);
+    expect(html).toContain('<span class="token-comment">// done</span>');
+    expect(html).not.toContain('style=');
+  });
+
+  it('understands other spellings of a language', async () => {
+    for (const language of ['ts', 'TS', 'bash', 'yml', 'py']) {
+      expect(await code(language, 'x: "text" # 1'), language).toContain('<span class="token-');
+    }
+  });
+
+  it('leaves plain text, unknown languages and very long code as they are', async () => {
+    for (const language of ['text', 'klingon', 'constructor', '', undefined]) {
+      expect(await code(language, 'const a = 1 < 2'), String(language)).toMatch(/<code[^>]*>const a = 1 &lt; 2<\/code>/);
+    }
+    expect(await code('typescript', 'const a = 1;\n'.repeat(2000))).not.toContain('<span');
+  });
+
+  it('escapes highlighted code', async () => {
+    const source = 'const html = \'</code></pre><script>alert("1")</script>\' && `<img onerror=${x}>`;';
+    const html = await code('typescript', source);
+    expect(html).toContain('token-string');
+    expect(html).not.toMatch(/<script|<img|<\/pre>./);
+    expect(plain(html)).toBe(source);
+  });
+
+  it('highlights every language in the menu and keeps the code exactly', async () => {
+    const samples: Record<string, [source: string, colored: string]> = {
+      css: ['.a {\n  color: red; /* c */\n}', 'token-comment">/* c */'],
+      diff: ['-old\n+new\n same', 'token-inserted">+new'],
+      go: ['func main() {\n\treturn "x"\n}', 'token-string-expression">&quot;x&quot;'],
+      html: ['<style>\n.a { color: red }\n</style>\n<p class="x">y</p>', 'token-function">.a'],
+      javascript: ['let a = "x"', 'token-keyword">let'],
+      json: ['{\n  "a": 1\n}', 'token-constant">1'],
+      jsonc: ['{ "a": 1 } // c', 'token-comment">// c'],
+      jsx: ['const a = <B c="d" />', 'token-keyword">const'],
+      markdown: ['Use `code` here.\n\nAnd [a link](https://example.com).', 'token-string">`code`'],
+      python: ['def f():\n    """doc"""\n    return 1', 'token-comment">&quot;&quot;&quot;doc'],
+      rust: ["fn f<'a>(x: &'a str) { x.len(); } // c", 'token-comment">// c'],
+      shellscript: ['echo "$HOME" | grep x # c\n\ncd ..', 'token-comment"># c'],
+      sql: ["SELECT id FROM t WHERE n = 'x' -- c", 'token-comment">-- c'],
+      toml: ['[a]\nb = "c" # d', 'token-comment"># d'],
+      tsx: ['const a: B = <C d="e" />', 'token-keyword">const'],
+      typescript: ['type A = string', 'token-keyword">type'],
+      yaml: ['a: "b" # c', 'token-comment"># c'],
+    };
+    expect(Object.keys(samples)).toEqual(Object.keys(CODE_LANGUAGES).filter((id) => id !== 'text').sort());
+    for (const [language, [source, colored]] of Object.entries(samples)) {
+      const html = await code(language, source);
+      expect(html, language).toContain(colored);
+      expect(plain(html), language).toBe(source);
+    }
+  });
+
+  it('highlights code nested in other blocks', async () => {
+    const block = { type: 'codeBlock', props: { language: 'sql' }, content: 'SELECT 1' };
+    const { html } = await renderDocument([{ type: 'bulletListItem', content: 'a', children: [block] }]);
+    expect(html).toContain('<span class="token-keyword">SELECT');
+  });
+
+  it('has a colour for every kind of token the theme can give', () => {
+    const css = readFileSync('src/styles/prose.css', 'utf8');
+    for (const [, kind] of JSON.stringify(createCssVariablesTheme()).matchAll(/--shiki-token-([a-z-]+)/g)) {
+      expect(css, kind).toContain(`--code-token-${kind}: `);
+      expect(css, kind).toContain(`.token-${kind} {`);
+    }
   });
 });
 

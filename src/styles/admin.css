@@ -336,7 +336,7 @@
   font-size: 20px;
 }
 
-/* Code looks as it does when published: light, unhighlighted, scrolling sideways inside its box. */
+/* Code looks as it does when published: light, in the same colours, scrolling sideways inside its box. */
 .block-editor .bn-block-content[data-content-type='codeBlock'] {
   border-radius: 4px;
   background: var(--wash);

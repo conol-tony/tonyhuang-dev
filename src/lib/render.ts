@@ -6,6 +6,7 @@
  * walks the document JSON instead. Only known blocks, styles and URL schemes are
  * emitted and all text is escaped, so the output needs no separate sanitising.
  */
+import { loadHighlight, type Highlight } from './highlight';
 import { countWords } from './text';
 
 type Json = Record<string, any>;
@@ -154,8 +155,24 @@ export function imageUrls(input: unknown): string[] {
   ]);
 }
 
-function renderListItem(block: Json, sizes: ImageSizes): string {
-  const children = renderBlocks(block.children, sizes);
+function renderCode(code: string, language: unknown, highlight: Highlight): string {
+  const tokens = highlight(code, language);
+  if (!tokens) return escapeHtml(code);
+  return tokens
+    .map(({ text, kind }) => (kind ? `<span class="token-${kind}">${escapeHtml(text)}</span>` : escapeHtml(text)))
+    .join('');
+}
+
+/** Languages of every code block, for loading their grammars before rendering. */
+function codeLanguages(input: unknown): unknown[] {
+  return list(input).flatMap((block) => [
+    ...(block.type === 'codeBlock' ? [block.props?.language] : []),
+    ...codeLanguages(block.children),
+  ]);
+}
+
+function renderListItem(block: Json, sizes: ImageSizes, highlight: Highlight): string {
+  const children = renderBlocks(block.children, sizes, highlight);
   const inner = renderInline(block.content);
   const attrs = blockAttrs(block.props);
   if (block.type === 'checkListItem') {
@@ -165,12 +182,12 @@ function renderListItem(block: Json, sizes: ImageSizes): string {
   return `<li${attrs}>${inner}${children}</li>`;
 }
 
-function renderBlock(block: Json, sizes: ImageSizes): string {
+function renderBlock(block: Json, sizes: ImageSizes, highlight: Highlight): string {
   const props: Json = block.props ?? {};
   const attrs = blockAttrs(props);
   const inner = () => renderInline(block.content);
   const children = () => {
-    const html = renderBlocks(block.children, sizes);
+    const html = renderBlocks(block.children, sizes, highlight);
     return html ? `<div class="nested">${html}</div>` : '';
   };
 
@@ -184,16 +201,16 @@ function renderBlock(block: Json, sizes: ImageSizes): string {
       const level = Math.min(6, (positiveInt(props.level) ?? 1) + 1);
       const heading = `<h${level}${attrs}>${inner()}</h${level}>`;
       return props.isToggleable
-        ? `<details><summary>${heading}</summary>${renderBlocks(block.children, sizes)}</details>`
+        ? `<details><summary>${heading}</summary>${renderBlocks(block.children, sizes, highlight)}</details>`
         : heading + children();
     }
     case 'quote':
-      return `<blockquote${attrs}>${inner()}${renderBlocks(block.children, sizes)}</blockquote>`;
+      return `<blockquote${attrs}>${inner()}${renderBlocks(block.children, sizes, highlight)}</blockquote>`;
     case 'toggleListItem':
-      return `<details><summary${attrs}>${inner()}</summary>${renderBlocks(block.children, sizes)}</details>`;
+      return `<details><summary${attrs}>${inner()}</summary>${renderBlocks(block.children, sizes, highlight)}</details>`;
     case 'codeBlock': {
       const language = String(props.language ?? '').replace(/[^\w+#-]/g, '');
-      return `<pre><code${language ? ` class="language-${language}"` : ''}>${escapeHtml(inlineText(block.content))}</code></pre>${children()}`;
+      return `<pre><code${language ? ` class="language-${language}"` : ''}>${renderCode(inlineText(block.content), props.language, highlight)}</code></pre>${children()}`;
     }
     case 'table':
       return renderTable(block.content) + children();
@@ -207,20 +224,20 @@ function renderBlock(block: Json, sizes: ImageSizes): string {
   }
 }
 
-export function renderBlocks(input: unknown, sizes: ImageSizes = {}): string {
+export function renderBlocks(input: unknown, sizes: ImageSizes = {}, highlight: Highlight = () => null): string {
   const blocks = list(input);
   let html = '';
   for (let i = 0; i < blocks.length; ) {
     const type = blocks[i].type;
     const tag = LIST_TAGS[type];
     if (!tag) {
-      html += renderBlock(blocks[i++], sizes);
+      html += renderBlock(blocks[i++], sizes, highlight);
       continue;
     }
     const start = type === 'numberedListItem' ? positiveInt(blocks[i].props?.start) : null;
     const open = start && start > 1 ? ` start="${start}"` : type === 'checkListItem' ? ' class="checklist"' : '';
     let items = '';
-    while (i < blocks.length && blocks[i].type === type) items += renderListItem(blocks[i++], sizes);
+    while (i < blocks.length && blocks[i].type === type) items += renderListItem(blocks[i++], sizes, highlight);
     html += `<${tag}${open}>${items}</${tag}>`;
   }
   return html;
@@ -243,6 +260,7 @@ export function documentText(input: unknown): string {
     .trim();
 }
 
-export function renderDocument(blocks: unknown[], sizes: ImageSizes = {}) {
-  return { html: renderBlocks(blocks, sizes), wordCount: countWords(documentText(blocks)) };
+export async function renderDocument(blocks: unknown[], sizes: ImageSizes = {}) {
+  const highlight = await loadHighlight(codeLanguages(blocks));
+  return { html: renderBlocks(blocks, sizes, highlight), wordCount: countWords(documentText(blocks)) };
 }

@@ -1,4 +1,3 @@
-import { codeBlockOptions } from '@blocknote/code-block';
 import {
   BlockNoteSchema,
   createBlockConfig,
@@ -10,13 +9,17 @@ import {
   imageRender,
   imageToExternalHTML,
 } from '@blocknote/core';
+import { CODE_LANGUAGES, createHighlighter } from '../../lib/highlight';
 
 // Uploads are images only, so BlockNote's video, audio and file blocks are left out.
 const { video, audio, file, image: _image, ...blockSpecs } = defaultBlockSpecs;
 
-// Published code is not highlighted, so the editor does not highlight either: what you see is what readers get.
-const { createHighlighter: _highlighter, ...plainCode } = codeBlockOptions;
-const codeBlock = createCodeBlockSpec(plainCode);
+// The same grammars and colours as the published page: what you see is what readers get.
+const codeBlock = createCodeBlockSpec({
+  defaultLanguage: 'javascript',
+  supportedLanguages: CODE_LANGUAGES,
+  createHighlighter: createHighlighter as any,
+});
 
 /**
  * BlockNote's image with its own alt text. The caption is shown to everyone; `alt` is read
