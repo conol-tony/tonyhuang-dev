@@ -10,7 +10,7 @@ if (!project) return new Response(null, { status: 404 });
 
 <BaseLayout title={project.title} preview>
   <div slot="banner" class="preview-bar">
-    <span>Preview · {project.status}</span>
+    <span>Saved version · {project.status} · unsaved edits are not included</span>
     <a href={`/admin/projects/${project.id}`}>Back to editor</a>
   </div>
   <ProjectDetail project={project} />

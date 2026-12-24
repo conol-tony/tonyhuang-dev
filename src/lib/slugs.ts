@@ -17,8 +17,8 @@ export async function resolveSlug(
 
   if (requested) {
     const slug = slugify(requested);
-    if (!slug) throw new HttpError(400, 'The slug needs at least one letter or digit');
-    if (await taken(slug)) throw new HttpError(409, `The slug “${slug}” is already in use`);
+    if (!slug) throw new HttpError(400, 'The slug needs at least one letter or digit', { field: 'slug' });
+    if (await taken(slug)) throw new HttpError(409, `The slug “${slug}” is already in use`, { field: 'slug' });
     return slug;
   }
   const base = slugify(title) || 'untitled';

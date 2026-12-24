@@ -1,5 +1,6 @@
-import { HttpError } from './errors';
+import { HttpError, checkBase, conflict, nextStamp } from './errors';
 import * as input from './input';
+import { documentImageSizes } from './media';
 import { nowIso } from './posts';
 import { renderDocument } from './render';
 
@@ -16,6 +17,7 @@ interface ProfileRow {
 
 export type Profile = Omit<ProfileRow, 'links'> & { links: input.ProfileLink[] };
 
+/** Before the first save there is no row; its `updated_at` of '' is the edit token for creating it. */
 const EMPTY: Profile = {
   name: 'Tony Huang',
   headline: '',
@@ -35,34 +37,47 @@ export async function getProfile(db: D1Database): Promise<Profile> {
 }
 
 export async function saveProfile(db: D1Database, body: input.Body, now = nowIso()): Promise<Profile> {
+  const existing = await getProfile(db);
+  checkBase(body, existing);
   const name = input.text(body, 'name', 120);
-  if (!name) throw new HttpError(400, 'Add a name');
+  if (!name) throw new HttpError(400, 'Add a name', { field: 'name' });
   const { blocks, json } = input.document(body, 'bio');
   const profile: Profile = {
     name,
     headline: input.text(body, 'headline', 300),
     bio_json: json,
-    bio_html: renderDocument(blocks).html,
-    avatar_url: input.url(body, 'avatar_url'),
+    bio_html: renderDocument(blocks, await documentImageSizes(db, blocks)).html,
+    avatar_url: input.url(body, 'avatar_url', 'The photo URL'),
     location: input.text(body, 'location', 120),
     links: input.links(body),
-    updated_at: now,
+    updated_at: nextStamp(now, existing.updated_at || undefined),
   };
-  await db
-    .prepare(
-      `INSERT OR REPLACE INTO profile (id, name, headline, bio_json, bio_html, avatar_url, location, links, updated_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      profile.name,
-      profile.headline,
-      profile.bio_json,
-      profile.bio_html,
-      profile.avatar_url,
-      profile.location,
-      JSON.stringify(profile.links),
-      profile.updated_at,
-    )
-    .run();
+  const values = [
+    profile.name,
+    profile.headline,
+    profile.bio_json,
+    profile.bio_html,
+    profile.avatar_url,
+    profile.location,
+    JSON.stringify(profile.links),
+    profile.updated_at,
+  ];
+  // Both statements only write when the row is still the one this editor loaded.
+  const { meta } = await (
+    existing.updated_at
+      ? db
+          .prepare(
+            `UPDATE profile SET name = ?, headline = ?, bio_json = ?, bio_html = ?, avatar_url = ?, location = ?,
+             links = ?, updated_at = ? WHERE id = 1 AND updated_at = ?`,
+          )
+          .bind(...values, existing.updated_at)
+      : db
+          .prepare(
+            `INSERT INTO profile (id, name, headline, bio_json, bio_html, avatar_url, location, links, updated_at)
+             VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+          )
+          .bind(...values)
+  ).run();
+  if (meta.changes === 0) throw conflict(await getProfile(db));
   return profile;
 }

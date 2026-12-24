@@ -20,7 +20,8 @@ const projects = await listProjects(env.DB);
               {project.title}
             </a>
             <p class="hint">
-              {project.sort_order} · {project.summary}
+              Order {project.sort_order}
+              {project.summary && ` · ${project.summary}`}
             </p>
           </div>
           <span class={`badge ${project.status}`}>{project.status}</span>

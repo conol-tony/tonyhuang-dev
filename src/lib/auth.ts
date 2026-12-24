@@ -5,6 +5,13 @@ export const SESSION_SECONDS = 14 * 24 * 60 * 60;
 
 export const MAX_ATTEMPTS = 5;
 export const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+/** Failed logins from everyone together; past this, only browsers that signed in before may try. */
+export const MAX_GLOBAL_FAILURES = 50;
+const GLOBAL = 'global-failures';
+
+/** Marks a browser that has signed in before, so others sharing its address cannot lock it out. */
+export const DEVICE_COOKIE = 'th_device';
+export const DEVICE_SECONDS = 365 * 24 * 60 * 60;
 
 export interface AuthSecrets {
   ADMIN_PASSWORD?: string;
@@ -53,6 +60,36 @@ export async function verifySession(secrets: AuthSecrets, token: string | undefi
   return (await constantTimeEqual(signature, await sign(secrets, expires))) && Number(expires) > now;
 }
 
+export async function createDeviceToken(secrets: AuthSecrets): Promise<string> {
+  const id = crypto.randomUUID();
+  return `${id}.${hex(await hmac(secrets.SESSION_SECRET!, `device:${id}`))}`;
+}
+
+/** The device id if the token is one we issued, otherwise null. */
+export async function verifyDeviceToken(secrets: AuthSecrets, token: string | undefined): Promise<string | null> {
+  if (!isConfigured(secrets) || !token) return null;
+  const [id, signature, extra] = token.split('.');
+  if (!id || !signature || extra !== undefined) return null;
+  return (await constantTimeEqual(signature, hex(await hmac(secrets.SESSION_SECRET!, `device:${id}`)))) ? id : null;
+}
+
+/** A signed session that has not been signed out. */
+export async function isSignedIn(secrets: AuthSecrets, db: D1Database, token: string | undefined, now = Date.now()) {
+  if (!(await verifySession(secrets, token, now))) return false;
+  const revoked = await db.prepare('SELECT 1 FROM revoked_sessions WHERE signature = ?').bind(token!.split('.')[1]).first();
+  return revoked === null;
+}
+
+/** Ends a session on the server too, so a copied cookie stops working. */
+export async function revokeSession(secrets: AuthSecrets, db: D1Database, token: string | undefined, now = Date.now()) {
+  if (!(await verifySession(secrets, token, now))) return;
+  const [expires, signature] = token!.split('.');
+  await db.batch([
+    db.prepare('DELETE FROM revoked_sessions WHERE expires_at <= ?').bind(now),
+    db.prepare('INSERT OR IGNORE INTO revoked_sessions (signature, expires_at) VALUES (?, ?)').bind(signature, Number(expires)),
+  ]);
+}
+
 /** IPv6 clients usually control a whole /64, so they are counted by that prefix. */
 export function clientKey(ip: string): string {
   if (!ip.includes(':')) return ip;
@@ -82,6 +119,20 @@ export async function registerAttempt(db: D1Database, client: string, now = Date
       .bind(client, now),
   ]);
   return result.results[0].attempts <= MAX_ATTEMPTS;
+}
+
+/** Counts a wrong password towards the limit for everyone. */
+export async function registerFailure(db: D1Database, now = Date.now()): Promise<void> {
+  await registerAttempt(db, GLOBAL, now);
+}
+
+/** True while failed logins from everyone together are over the limit. */
+export async function globallyLimited(db: D1Database, now = Date.now()): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT attempts FROM login_attempts WHERE client = ? AND window_started_at > ?')
+    .bind(GLOBAL, now - ATTEMPT_WINDOW_MS)
+    .first<{ attempts: number }>();
+  return (row?.attempts ?? 0) >= MAX_GLOBAL_FAILURES;
 }
 
 export async function clearAttempts(db: D1Database, client: string): Promise<void> {

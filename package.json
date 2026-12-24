@@ -16,7 +16,8 @@
 		"test": "astro build && vitest run",
 		"db:migrate:local": "cf d1 migrations apply 4839a368-2e80-4a9c-8fc5-05b174ad85c7 --local",
 		"db:migrate:remote": "wrangler d1 migrations apply tonyhuang-dev-db --remote --config wrangler.d1.jsonc",
-		"test:unit": "vitest run --exclude test/site.test.ts"
+		"test:unit": "vitest run --exclude test/site.test.ts",
+		"test:e2e": "astro build && playwright test"
 	},
 	"dependencies": {
 		"@astrojs/cloudflare": "^15.0.0",

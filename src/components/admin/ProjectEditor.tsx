@@ -1,55 +1,78 @@
 import { useRef, useState } from 'react';
 import type { Project } from '../../lib/projects';
 import BlockEditor from './BlockEditor';
-import { send } from './client';
-import { Field, ImageField, parseTags, useLeaveWarning } from './fields';
+import { send, useUploads } from './client';
+import {
+  Field,
+  ImageField,
+  PreviewButton,
+  ProblemBar,
+  UploadStatus,
+  UrlField,
+  parseTags,
+  toProblem,
+  useLeaveWarning,
+  type Problem,
+} from './fields';
+
+const formOf = (project: Project | null) => ({
+  title: project?.title ?? '',
+  slug: project?.slug ?? '',
+  summary: project?.summary ?? '',
+  url: project?.url ?? '',
+  repo_url: project?.repo_url ?? '',
+  image_url: project?.image_url ?? '',
+  image_alt: project?.image_alt ?? null,
+  tags: project?.tags.join(', ') ?? '',
+  sort_order: String(project?.sort_order ?? 0),
+});
 
 export default function ProjectEditor({ project: initial }: { project: Project | null }) {
   const [project, setProject] = useState(initial);
-  const [form, setForm] = useState({
-    title: initial?.title ?? '',
-    slug: initial?.slug ?? '',
-    summary: initial?.summary ?? '',
-    url: initial?.url ?? '',
-    repo_url: initial?.repo_url ?? '',
-    image_url: initial?.image_url ?? '',
-    tags: initial?.tags.join(', ') ?? '',
-    sort_order: String(initial?.sort_order ?? 0),
-  });
+  const [form, setForm] = useState(() => formOf(initial));
   const content = useRef<unknown[]>(initial ? JSON.parse(initial.content_json) : []);
-  const [message, setMessage] = useState({ text: '', error: false });
+  const [editorDoc, setEditorDoc] = useState({ key: 0, json: initial?.content_json ?? '[]' });
+  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [edits, setEdits] = useState(0);
+  const [savedEdits, setSavedEdits] = useState(0);
+  const uploads = useUploads();
+  const dirty = edits !== savedEdits;
   useLeaveWarning(dirty);
 
   const status = project?.status ?? 'draft';
+  const markEdited = () => {
+    setEdits((count) => count + 1);
+    setNotice('');
+    setProblem((current) => (current?.kind === 'invalid' ? null : current));
+  };
   const change = (values: Partial<typeof form>) => {
     setForm((current) => ({ ...current, ...values }));
-    setDirty(true);
+    markEdited();
   };
 
-  const save = async (nextStatus: Project['status']) => {
+  const save = async (nextStatus: Project['status'], { overwrite = false } = {}) => {
+    if (uploads.pending) return;
     setSaving(true);
-    setDirty(false);
+    const editsAtStart = edits;
     try {
-      const saved = await send<Project>(
-        project ? 'PUT' : 'POST',
-        `/api/admin/projects${project ? `/${project.id}` : ''}`,
-        {
-          ...form,
-          tags: parseTags(form.tags),
-          sort_order: Number(form.sort_order),
-          content: content.current,
-          status: nextStatus,
-        },
-      );
+      const saved = await send<Project>(project ? 'PUT' : 'POST', `/api/admin/projects${project ? `/${project.id}` : ''}`, {
+        ...form,
+        tags: parseTags(form.tags),
+        sort_order: Number(form.sort_order),
+        content: content.current,
+        status: nextStatus,
+        base_updated_at: overwrite ? problem?.current?.updated_at : project?.updated_at,
+      });
       if (!project) history.replaceState(null, '', `/admin/projects/${saved.id}`);
       setProject(saved);
-      setForm((current) => ({ ...current, slug: current.slug || saved.slug }));
-      setMessage({ text: 'Saved', error: false });
+      setForm((current) => ({ ...current, slug: saved.slug }));
+      setSavedEdits(editsAtStart);
+      setProblem(null);
+      setNotice('Saved');
     } catch (error) {
-      setDirty(true);
-      setMessage({ text: (error as Error).message, error: true });
+      setProblem({ ...toProblem(error), action: nextStatus });
     } finally {
       setSaving(false);
     }
@@ -59,61 +82,88 @@ export default function ProjectEditor({ project: initial }: { project: Project |
     if (!project || !confirm(`Delete “${project.title}”? This cannot be undone.`)) return;
     try {
       await send('DELETE', `/api/admin/projects/${project.id}`);
-      setDirty(false);
+      setSavedEdits(edits);
       setTimeout(() => location.assign('/admin/projects'));
     } catch (error) {
-      setMessage({ text: (error as Error).message, error: true });
+      setProblem(toProblem(error));
     }
   };
+
+  const blocked = saving || uploads.pending > 0;
 
   return (
     <div className="editor">
       <div className="toolbar">
-        <div className="row">
+        <div className="row status-row">
           <span className={`badge ${status}`}>{status}</span>
-          <span className={message.error ? 'error' : 'hint'} role="status">
-            {dirty && !message.error ? 'Unsaved changes' : message.text}
+          <span className="hint" role="status">
+            {saving ? 'Saving…' : dirty ? 'Unsaved changes' : notice}
           </span>
+          <UploadStatus />
         </div>
         <div className="row">
-          {project && (
-            <a href={`/admin/projects/${project.id}/preview`} target="_blank">
-              Preview
-            </a>
-          )}
-          <button className="button" disabled={saving} onClick={() => void save(status)}>
+          <PreviewButton data={() => ({ kind: 'project', id: project?.id, ...form, tags: parseTags(form.tags), content: content.current, status })} />
+          <button className="button" disabled={blocked} onClick={() => void save(status)}>
             {status === 'draft' ? 'Save draft' : 'Update'}
           </button>
           {status === 'draft' && (
-            <button className="button primary" disabled={saving} onClick={() => void save('published')}>
+            <button className="button primary" disabled={blocked} onClick={() => void save('published')}>
               Publish
             </button>
           )}
         </div>
+        {problem && (
+          <ProblemBar
+            problem={problem}
+            saving={saving}
+            onOverwrite={() => void save((problem.action as Project['status']) ?? status, { overwrite: true })}
+            onLoadTheirs={() => {
+              const current = problem.current as Project;
+              setProject(current);
+              setForm(formOf(current));
+              content.current = JSON.parse(current.content_json);
+              setEditorDoc((doc) => ({ key: doc.key + 1, json: current.content_json }));
+              setSavedEdits(edits);
+              setProblem(null);
+              setNotice('Loaded the latest saved version');
+            }}
+          />
+        )}
       </div>
+
       <div className="editor-columns">
         <div className="writing">
           <textarea
             className="title-input"
             aria-label="Title"
+            aria-invalid={problem?.field === 'title' || undefined}
             placeholder="Project name"
             rows={1}
             value={form.title}
             onChange={(event) => change({ title: event.target.value.replace(/\n/g, ' ') })}
           />
           <BlockEditor
-            initialJson={initial?.content_json ?? '[]'}
+            key={editorDoc.key}
+            initialJson={editorDoc.json}
             onChange={(blocks) => {
               content.current = blocks;
-              setDirty(true);
+              markEdited();
             }}
           />
+          <p className="hint writing-hint">
+            Without a write-up here, the project’s card links straight to its website and its page here redirects there.
+          </p>
         </div>
         <aside aria-label="Project settings">
           <Field label="Summary" multiline value={form.summary} onChange={(summary) => change({ summary })} />
-          <Field label="Website" type="url" value={form.url} onChange={(url) => change({ url })} />
-          <Field label="Source code" type="url" value={form.repo_url} onChange={(repo_url) => change({ repo_url })} />
-          <Field label="Tags" value={form.tags} onChange={(tags) => change({ tags })} hint="Separate with commas" />
+          <UrlField label="Website" value={form.url} invalid={problem?.field === 'url'} onChange={(url) => change({ url })} />
+          <UrlField
+            label="Source code"
+            value={form.repo_url}
+            invalid={problem?.field === 'repo_url'}
+            onChange={(repo_url) => change({ repo_url })}
+          />
+          <Field label="Status" value={form.tags} onChange={(tags) => change({ tags })} hint="For example Active or Shipped; separate several with commas" />
           <Field
             label="Order"
             type="number"
@@ -121,12 +171,25 @@ export default function ProjectEditor({ project: initial }: { project: Project |
             onChange={(sort_order) => change({ sort_order })}
             hint="Lower numbers come first"
           />
-          <Field label="Slug" value={form.slug} onChange={(slug) => change({ slug })} hint="Leave empty to use the title" />
-          <ImageField label="Image" value={form.image_url} onChange={(image_url) => change({ image_url })} />
+          <Field
+            label="Slug"
+            value={form.slug}
+            invalid={problem?.field === 'slug'}
+            onChange={(slug) => change({ slug })}
+            hint="Leave empty to use the title"
+          />
+          <ImageField
+            label="Image"
+            invalid={problem?.field === 'image_url'}
+            value={form.image_url}
+            onChange={(image_url) => change({ image_url })}
+            alt={form.image_alt}
+            onAltChange={(image_alt) => change({ image_alt })}
+          />
           {project && (
             <div className="row">
               {status === 'published' && (
-                <button className="button" disabled={saving} onClick={() => void save('draft')}>
+                <button className="button" disabled={blocked} onClick={() => void save('draft')}>
                   Unpublish
                 </button>
               )}

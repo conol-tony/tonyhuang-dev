@@ -2,7 +2,8 @@
 import { env } from 'cloudflare:workers';
 import LocalTime from '../../components/admin/LocalTime.astro';
 import AdminLayout from '../../layouts/AdminLayout.astro';
-import { listPosts, type PostStatus } from '../../lib/posts';
+import { displayTitle, liveDate, listPosts, type PostStatus } from '../../lib/posts';
+import { plural } from '../../lib/text';
 
 const filters: { status?: PostStatus; label: string }[] = [
   { label: 'All' },
@@ -37,19 +38,23 @@ const posts = await listPosts(env.DB, active.status);
         <li>
           <div>
             <a class="row-title" href={`/admin/posts/${post.id}`}>
-              {post.title}
+              {displayTitle(post)}
             </a>
             <p class="hint">
               {post.status === 'scheduled' && post.scheduled_for ? (
                 <>
                   Goes live <LocalTime iso={post.scheduled_for} />
                 </>
+              ) : post.status === 'published' ? (
+                <>
+                  Live since <LocalTime iso={liveDate(post)} />
+                </>
               ) : (
                 <>
                   Edited <LocalTime iso={post.updated_at} />
                 </>
               )}
-              {` · ${post.word_count} words`}
+              {` · ${plural(post.word_count, 'word')}`}
             </p>
           </div>
           <span class={`badge ${post.status}`}>{post.status}</span>

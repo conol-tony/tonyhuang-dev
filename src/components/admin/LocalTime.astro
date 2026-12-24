@@ -2,18 +2,20 @@
 /** A timestamp shown in the browser's time zone (UTC until the script runs). */
 interface Props {
   iso: string;
+  /** Show seconds, for lists where several entries share a minute. */
+  seconds?: boolean;
 }
 
-const { iso } = Astro.props;
+const { iso, seconds = false } = Astro.props;
 ---
 
-<time datetime={iso} data-local>{iso.slice(0, 16).replace('T', ' ')} UTC</time>
+<time datetime={iso} data-local={seconds ? 'seconds' : ''}>{iso.slice(0, seconds ? 19 : 16).replace('T', ' ')} UTC</time>
 
 <script>
   for (const element of document.querySelectorAll<HTMLTimeElement>('time[data-local]')) {
     element.textContent = new Date(element.dateTime).toLocaleString(undefined, {
       dateStyle: 'medium',
-      timeStyle: 'short',
+      timeStyle: element.dataset.local === 'seconds' ? 'medium' : 'short',
     });
   }
 </script>

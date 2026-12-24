@@ -32,3 +32,7 @@ worker-configuration.d.ts
 
 # Cloudflare CLI build output & local state
 .cloudflare/
+
+# Playwright
+test-results/
+playwright-report/

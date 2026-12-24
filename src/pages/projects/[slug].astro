@@ -2,12 +2,22 @@
 import { env } from 'cloudflare:workers';
 import ProjectDetail from '../../components/ProjectDetail.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { getPublishedProject } from '../../lib/projects';
+import { mediaSizes } from '../../lib/media';
+import { externalUrl, getPublishedProject, hasPage } from '../../lib/projects';
 
 const project = await getPublishedProject(env.DB, Astro.params.slug!);
 if (!project) return new Response(null, { status: 404 });
+// Nothing written here yet: the project's own site is the page. 302, since a write-up may come later.
+const external = externalUrl(project);
+if (!hasPage(project) && external) return Astro.redirect(external, 302);
+const sizes = await mediaSizes(env.DB, [project.image_url]);
 ---
 
-<BaseLayout title={project.title} description={project.summary || undefined} image={project.image_url}>
-  <ProjectDetail project={project} />
+<BaseLayout
+  title={project.title}
+  description={project.summary || undefined}
+  image={project.image_url}
+  noindex={!hasPage(project)}
+>
+  <ProjectDetail project={project} imageSize={project.image_url ? sizes[project.image_url] : undefined} />
 </BaseLayout>

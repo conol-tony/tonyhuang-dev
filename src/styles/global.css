@@ -74,6 +74,24 @@ h3 {
 
 /* Frame */
 
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+  padding: 8px 14px;
+  border-radius: 4px;
+  background: var(--text);
+  color: #fff;
+  font-family: var(--sans);
+  font-size: 15px;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
 .site-header,
 main,
 .site-footer {
@@ -113,7 +131,8 @@ main,
 }
 
 .site-header nav a:hover,
-.site-header nav a[aria-current='page'] {
+.site-header nav a[aria-current='page'],
+.site-header nav a.in-section {
   color: var(--text);
 }
 
@@ -191,21 +210,23 @@ main {
   margin-top: 72px;
 }
 
-.home-section > h2 {
+.section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  gap: 16px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--rule);
+}
+
+.section-head h2 {
   font-size: 22px;
 }
 
-.home-section > h2 a {
+.section-head a {
   color: var(--muted);
   font-family: var(--sans);
   font-size: 14px;
-  font-weight: 400;
-  letter-spacing: 0;
 }
 
 /* Lists */
@@ -295,8 +316,29 @@ main {
 .project-list .meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  align-items: center;
+  gap: 8px 16px;
   margin-top: auto;
+}
+
+.project-list .meta a {
+  color: var(--text);
+  text-underline-offset: 4px;
+}
+
+/* A label, not a link: outlined and quiet. */
+.status {
+  display: contents;
+  list-style: none;
+}
+
+.status li {
+  padding: 1px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.02em;
 }
 
 /* Article */
@@ -350,20 +392,12 @@ main {
 }
 
 .tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   margin: 56px 0 0;
-  padding: 0;
-  list-style: none;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
   font-family: var(--sans);
   font-size: 14px;
-}
-
-.tags li {
-  padding: 6px 14px;
-  border-radius: 99px;
-  background: #f2f2f2;
 }
 
 /* Shown above the site when the author previews unpublished work. */

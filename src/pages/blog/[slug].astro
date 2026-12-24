@@ -2,13 +2,26 @@
 import { env } from 'cloudflare:workers';
 import Article from '../../components/Article.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { getVisiblePost } from '../../lib/posts';
+import { mediaSizes } from '../../lib/media';
+import { findRedirect, getVisiblePost, liveDate } from '../../lib/posts';
 import { getProfile } from '../../lib/profile';
+import { documentLang } from '../../lib/text';
 
-const [post, profile] = await Promise.all([getVisiblePost(env.DB, Astro.params.slug!), getProfile(env.DB)]);
-if (!post) return new Response(null, { status: 404 });
+const slug = Astro.params.slug!;
+const [post, profile] = await Promise.all([getVisiblePost(env.DB, slug), getProfile(env.DB)]);
+if (!post) {
+  const moved = await findRedirect(env.DB, slug);
+  return moved ? Astro.redirect(`/blog/${encodeURIComponent(moved)}`, 301) : new Response(null, { status: 404 });
+}
+const sizes = await mediaSizes(env.DB, [post.cover_url]);
 ---
 
-<BaseLayout title={post.title} description={post.excerpt || undefined} image={post.cover_url} article>
-  <Article post={post} author={profile.name} />
+<BaseLayout
+  title={post.title}
+  description={post.excerpt || undefined}
+  image={post.cover_url}
+  lang={documentLang(post.title + ' ' + post.excerpt + ' ' + post.html)}
+  article={{ publishedTime: liveDate(post), modifiedTime: post.updated_at, author: profile.name, tags: post.tags }}
+>
+  <Article post={post} author={profile.name} coverSize={post.cover_url ? sizes[post.cover_url] : undefined} />
 </BaseLayout>

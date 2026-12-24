@@ -7,5 +7,5 @@ export const POST = api(async ({ request }) => {
   const form = await request.formData().catch(() => {
     throw new HttpError(400, 'Expected a file upload');
   });
-  return { url: await uploadImage(env.DB, env.MEDIA, form.get('file')) };
+  return uploadImage(env.DB, env.MEDIA, form.get('file'), { width: form.get('width'), height: form.get('height') });
 });

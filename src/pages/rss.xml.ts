@@ -6,7 +6,7 @@ import { listVisiblePostsWithHtml, liveDate } from '../lib/posts';
 
 export const GET: APIRoute = async () => {
   const posts = await listVisiblePostsWithHtml(env.DB, 30);
-  return rss({
+  const response = await rss({
     title: SITE.title,
     description: SITE.description,
     site: SITE.url,
@@ -21,4 +21,6 @@ export const GET: APIRoute = async () => {
       content: post.html.replace(/ (src|href)="\/(?!\/)/g, ` $1="${SITE.url}/`),
     })),
   });
+  response.headers.set('cache-control', 'public, max-age=300');
+  return response;
 };

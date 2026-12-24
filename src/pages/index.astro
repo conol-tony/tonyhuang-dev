@@ -52,9 +52,10 @@ const initials = profile.name
   {
     posts.length > 0 && (
       <section class="home-section">
-        <h2>
-          Latest posts <a href="/blog">All posts</a>
-        </h2>
+        <div class="section-head">
+          <h2>Latest posts</h2>
+          <a href="/blog">All posts</a>
+        </div>
         <PostList posts={posts} heading="h3" />
       </section>
     )
@@ -62,9 +63,10 @@ const initials = profile.name
   {
     projects.length > 0 && (
       <section class="home-section">
-        <h2>
-          Projects <a href="/projects">All projects</a>
-        </h2>
+        <div class="section-head">
+          <h2>Projects</h2>
+          <a href="/projects">All projects</a>
+        </div>
         <ProjectList projects={projects} heading="h3" />
       </section>
     )

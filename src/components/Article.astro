@@ -1,13 +1,15 @@
 ---
 import { liveDate, type Post } from '../lib/posts';
+import { dimensions, type ImageSize } from '../lib/render';
 import { formatDate, readingMinutes } from '../lib/text';
 
 interface Props {
   post: Post;
   author: string;
+  coverSize?: ImageSize;
 }
 
-const { post, author } = Astro.props;
+const { post, author, coverSize } = Astro.props;
 ---
 
 <article>
@@ -21,13 +23,7 @@ const { post, author } = Astro.props;
       </span>
     </p>
   </header>
-  {post.cover_url && <img class="cover" src={post.cover_url} alt="" />}
+  {post.cover_url && <img class="cover" src={post.cover_url} alt={post.cover_alt ?? ''} {...dimensions(coverSize)} />}
   <div class="prose" set:html={post.html} />
-  {
-    post.tags.length > 0 && (
-      <ul class="tags" aria-label="Tags">
-        {post.tags.map((tag) => <li>{tag}</li>)}
-      </ul>
-    )
-  }
+  {post.tags.length > 0 && <p class="tags">Filed under {post.tags.join(' · ')}</p>}
 </article>

@@ -80,6 +80,20 @@ describe('renderBlocks', () => {
     expect(html).toContain('<tr><th colspan="2">H</th></tr><tr><td>a</td><td>b</td></tr>');
   });
 
+  it('uses alt text, not the caption, when there is one; and none for decorative images', () => {
+    const image = (props: object) => renderBlocks([{ type: 'image', props: { url: '/a.png', ...props } }]);
+    expect(image({ alt: 'A red kite', caption: 'Seen on Sunday' })).toContain('alt="A red kite"');
+    expect(image({ caption: 'Seen on Sunday' })).toContain('alt="Seen on Sunday"');
+    expect(image({ alt: 'Ignored', caption: 'Shown', decorative: true })).toContain('alt=""');
+  });
+
+  it('gives images width and height from their stored size, scaled to the width set in the editor', () => {
+    const sizes = { '/a.png': { width: 2000, height: 1000 } };
+    expect(renderBlocks([{ type: 'image', props: { url: '/a.png' } }], sizes)).toContain('width="2000" height="1000"');
+    expect(renderBlocks([{ type: 'image', props: { url: '/a.png', previewWidth: 600 } }], sizes)).toContain('width="600" height="300"');
+    expect(renderBlocks([{ type: 'image', props: { url: '/b.png', previewWidth: 600 } }], sizes)).toContain('width="600" loading');
+  });
+
   it('counts the words of nested blocks and tables', () => {
     const doc = [
       { ...paragraph('one two'), children: [paragraph('three')] },

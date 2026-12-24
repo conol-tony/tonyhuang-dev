@@ -1,11 +1,13 @@
 ---
 import type { Project } from '../lib/projects';
+import { dimensions, type ImageSize } from '../lib/render';
 
 interface Props {
   project: Project;
+  imageSize?: ImageSize;
 }
 
-const { project } = Astro.props;
+const { project, imageSize } = Astro.props;
 ---
 
 <article>
@@ -17,13 +19,7 @@ const { project } = Astro.props;
       {project.repo_url && <a href={project.repo_url}>Source</a>}
     </p>
   </header>
-  {project.image_url && <img class="cover" src={project.image_url} alt="" />}
+  {project.image_url && <img class="cover" src={project.image_url} alt={project.image_alt ?? ''} {...dimensions(imageSize)} />}
   <div class="prose" set:html={project.html} />
-  {
-    project.tags.length > 0 && (
-      <ul class="tags" aria-label="Tags">
-        {project.tags.map((tag) => <li>{tag}</li>)}
-      </ul>
-    )
-  }
+  {project.tags.length > 0 && <p class="tags">{project.tags.join(' · ')}</p>}
 </article>

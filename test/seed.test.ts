@@ -24,6 +24,17 @@ it('seeds HTML that matches the renderer', async () => {
        UNION ALL SELECT bio_json, bio_html FROM profile`,
     )
     .all<{ json: string; html: string }>();
-  expect(results).toHaveLength(5);
+  expect(results).toHaveLength(7);
   for (const { json, html } of results) expect(renderDocument(JSON.parse(json)).html).toBe(html);
+});
+
+it('adds the editor’s notes to the starting essays, with matching word counts', async () => {
+  const { results } = await storage.db
+    .prepare('SELECT content_json, html, word_count FROM posts ORDER BY id')
+    .all<{ content_json: string; html: string; word_count: number }>();
+  expect(results).toHaveLength(2);
+  for (const post of results) {
+    expect(post.html).toMatch(/^<p><em>Editor’s note, December 2026:/);
+    expect(renderDocument(JSON.parse(post.content_json)).wordCount).toBe(post.word_count);
+  }
 });

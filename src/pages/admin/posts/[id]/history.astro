@@ -2,39 +2,69 @@
 import { env } from 'cloudflare:workers';
 import LocalTime from '../../../../components/admin/LocalTime.astro';
 import AdminLayout from '../../../../layouts/AdminLayout.astro';
-import { getPost, getRevision, listRevisions } from '../../../../lib/posts';
+import {
+  REVISIONS_PER_PAGE,
+  countRevisions,
+  displayTitle,
+  getPost,
+  getRevision,
+  listRevisions,
+} from '../../../../lib/posts';
+import { plural } from '../../../../lib/text';
 
 const post = await getPost(env.DB, Astro.params.id!);
 if (!post) return new Response(null, { status: 404 });
 
-const revisions = await listRevisions(env.DB, post.id);
+const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1);
+const [revisions, total] = await Promise.all([
+  listRevisions(env.DB, post.id, { offset: (page - 1) * REVISIONS_PER_PAGE }),
+  countRevisions(env.DB, post.id),
+]);
+const pages = Math.max(1, Math.ceil(total / REVISIONS_PER_PAGE));
 const selectedId = Astro.url.searchParams.get('v') ?? revisions[0]?.id;
 const selected = selectedId ? await getRevision(env.DB, post.id, selectedId) : null;
 if (selectedId && !selected) return new Response(null, { status: 404 });
 const isCurrent = selected && selected.title === post.title && selected.content_json === post.content_json;
 const base = `/admin/posts/${post.id}`;
+const link = (params: Record<string, string | number>) =>
+  `${base}/history?${new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))}`;
+const LABELS = { save: 'Saved', autosave: 'Autosaved', publish: 'Published', restore: 'Restored' };
 ---
 
-<AdminLayout title={`History of ${post.title}`}>
+<AdminLayout title={`History of ${displayTitle(post)}`}>
   <div class="title-row">
     <h1>History</h1>
     <a class="button" href={base}>Back to editor</a>
   </div>
   <div class="history">
-    <ol class="versions" aria-label="Versions">
+    <nav aria-label="Versions">
+      <ol class="versions">
+        {
+          revisions.map((revision) => (
+            <li>
+              <a href={link({ page, v: revision.id })} aria-current={revision.id === selected?.id ? 'true' : undefined}>
+                <LocalTime iso={revision.updated_at ?? revision.created_at} seconds />
+                <span class="hint">
+                  {LABELS[revision.label]} · {plural(revision.word_count, 'word')}
+                  {revision.updated_at && ' · several autosaves'}
+                </span>
+              </a>
+            </li>
+          ))
+        }
+      </ol>
       {
-        revisions.map((revision) => (
-          <li>
-            <a href={`${base}/history?v=${revision.id}`} aria-current={revision.id === selected?.id ? 'true' : undefined}>
-              <LocalTime iso={revision.created_at} />
-              <span class="hint">
-                {revision.label} · {revision.word_count} words
-              </span>
-            </a>
-          </li>
-        ))
+        pages > 1 && (
+          <p class="row pager">
+            {page > 1 && <a href={link({ page: page - 1 })}>Newer</a>}
+            <span class="hint">
+              Page {page} of {pages}
+            </span>
+            {page < pages && <a href={link({ page: page + 1 })}>Older</a>}
+          </p>
+        )
       }
-    </ol>
+    </nav>
     {
       selected ? (
         <section aria-label="Selected version">
@@ -46,6 +76,7 @@ const base = `/admin/posts/${post.id}`;
                 class="button primary"
                 data-restore={selected.id}
                 data-post={post.id}
+                data-base={post.updated_at}
                 data-live={post.status === 'published' ? '' : undefined}
               >
                 Restore this version
@@ -53,7 +84,7 @@ const base = `/admin/posts/${post.id}`;
             )}
             <span class="error" role="alert" id="restore-error" />
           </div>
-          <h2 class="version-title">{selected.title}</h2>
+          <h2 class="version-title">{displayTitle(selected)}</h2>
           <div class="prose" set:html={selected.html} />
         </section>
       ) : (
@@ -64,18 +95,41 @@ const base = `/admin/posts/${post.id}`;
 </AdminLayout>
 
 <script>
-  import { send } from '../../../../components/admin/client';
+  import { ApiError, send } from '../../../../components/admin/client';
 
+  const LIVE_WARNING = 'This post is live. Restoring this version changes what readers see now. Continue?';
   const button = document.querySelector<HTMLButtonElement>('[data-restore]');
+  const error = document.getElementById('restore-error')!;
+
   button?.addEventListener('click', async () => {
-    const { restore, post, live } = button.dataset;
-    if (live !== undefined && !confirm('This post is published. Restoring changes what readers see now. Continue?')) return;
+    const { restore, post, base, live } = button.dataset;
+    let confirmLive = live !== undefined;
+    if (confirmLive && !confirm(LIVE_WARNING)) return;
     button.disabled = true;
+    error.textContent = '';
     try {
-      await send('POST', `/api/admin/posts/${post}/restore`, { revision_id: restore });
+      // The server checks again: a scheduled post may have gone live since this page loaded.
+      for (;;) {
+        try {
+          await send('POST', `/api/admin/posts/${post}/restore`, {
+            revision_id: restore,
+            confirm_live: confirmLive,
+            base_updated_at: base,
+          });
+          break;
+        } catch (failure) {
+          if (!(failure instanceof ApiError) || failure.code !== 'confirm_live' || confirmLive) throw failure;
+          if (!confirm(`${failure.message} Continue?`)) return;
+          confirmLive = true;
+        }
+      }
       location.href = `/admin/posts/${post}/history`;
-    } catch (error) {
-      document.getElementById('restore-error')!.textContent = (error as Error).message;
+    } catch (failure) {
+      const stale = failure instanceof ApiError && failure.code === 'conflict';
+      error.textContent = stale
+        ? 'The post changed since this page loaded. Reload to see the latest version before restoring.'
+        : (failure as Error).message;
+    } finally {
       button.disabled = false;
     }
   });

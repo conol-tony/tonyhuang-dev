@@ -2,6 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ATTEMPT_WINDOW_MS,
   MAX_ATTEMPTS,
+  MAX_GLOBAL_FAILURES,
+  createDeviceToken,
+  globallyLimited,
+  isSignedIn,
+  registerFailure,
+  revokeSession,
+  verifyDeviceToken,
   SESSION_SECONDS,
   clearAttempts,
   clientKey,
@@ -34,6 +41,15 @@ describe('session', () => {
     const token = await createSession(secrets, NOW);
     expect(await verifySession({ ...secrets, SESSION_SECRET: 'other' }, token, NOW)).toBe(false);
     expect(await verifySession({ ...secrets, ADMIN_PASSWORD: 'other' }, token, NOW)).toBe(false);
+  });
+});
+
+describe('device token', () => {
+  it('recognises its own tokens only', async () => {
+    const token = await createDeviceToken(secrets);
+    expect(await verifyDeviceToken(secrets, token)).toBe(token.split('.')[0]);
+    expect(await verifyDeviceToken({ ...secrets, SESSION_SECRET: 'other' }, token)).toBeNull();
+    for (const bad of [undefined, '', 'x', `x.${token.split('.')[1]}`, `${token}.x`]) expect(await verifyDeviceToken(secrets, bad)).toBeNull();
   });
 });
 
@@ -71,6 +87,23 @@ describe('rate limit', () => {
     for (let i = 0; i <= MAX_ATTEMPTS; i++) await registerAttempt(storage.db, '4.4.4.4', NOW);
     await clearAttempts(storage.db, '4.4.4.4');
     expect(await registerAttempt(storage.db, '4.4.4.4', NOW)).toBe(true);
+  });
+
+  it('throttles everyone after many failures in total', async () => {
+    for (let i = 0; i < MAX_GLOBAL_FAILURES - 1; i++) await registerFailure(storage.db, NOW);
+    expect(await globallyLimited(storage.db, NOW)).toBe(false);
+    await registerFailure(storage.db, NOW);
+    expect(await globallyLimited(storage.db, NOW)).toBe(true);
+    expect(await globallyLimited(storage.db, NOW + ATTEMPT_WINDOW_MS)).toBe(false);
+  });
+
+  it('ends a session on sign-out, on the server', async () => {
+    const now = Date.now();
+    const token = await createSession(secrets, now);
+    expect(await isSignedIn(secrets, storage.db, token, now)).toBe(true);
+    await revokeSession(secrets, storage.db, token, now);
+    expect(await isSignedIn(secrets, storage.db, token, now)).toBe(false);
+    expect(await isSignedIn(secrets, storage.db, await createSession(secrets, now + 1), now)).toBe(true);
   });
 
   it('groups IPv6 addresses by /64', () => {

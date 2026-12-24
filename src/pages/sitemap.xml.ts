@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import type { APIRoute } from 'astro';
 import { SITE } from '../consts';
 import { listVisiblePosts } from '../lib/posts';
-import { listPublishedProjects } from '../lib/projects';
+import { hasPage, listPublishedProjects } from '../lib/projects';
 import { escapeHtml } from '../lib/render';
 
 export const GET: APIRoute = async () => {
@@ -13,7 +13,7 @@ export const GET: APIRoute = async () => {
     ['/projects'],
     ...posts.map((post): [string, string] => [`/blog/${post.slug}`, post.updated_at]),
     ...projects
-      .filter((project) => project.html)
+      .filter(hasPage)
       .map((project): [string, string] => [`/projects/${project.slug}`, project.updated_at]),
   ];
   const urls = entries.map(
@@ -22,6 +22,6 @@ export const GET: APIRoute = async () => {
   );
   return new Response(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>\n`,
-    { headers: { 'content-type': 'application/xml; charset=utf-8' } },
+    { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=300' } },
   );
 };

@@ -8,7 +8,9 @@ export function api(handler: (context: APIContext) => Promise<unknown>): APIRout
     try {
       return Response.json((await handler(context)) ?? { ok: true });
     } catch (error) {
-      if (error instanceof HttpError) return Response.json({ error: error.message }, { status: error.status });
+      if (error instanceof HttpError) {
+        return Response.json({ ...error.details, error: error.message }, { status: error.status });
+      }
       console.error(error);
       return Response.json({ error: 'Something went wrong on the server' }, { status: 500 });
     }

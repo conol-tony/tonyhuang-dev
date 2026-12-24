@@ -110,17 +110,52 @@ function renderTable(content: Json = {}): string {
   return `<div class="table-wrap"><table><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
-function renderImage(props: Json = {}): string {
+export interface ImageSize {
+  width: number;
+  height: number;
+}
+
+/** Pixel sizes of uploaded images by URL, used to emit width and height. */
+export type ImageSizes = Record<string, ImageSize>;
+
+/** Alt text set in the editor; a decorative image gets none, and the caption stands in for a missing one. */
+export function imageAlt(props: Json): string {
+  if (props.decorative === true) return '';
+  const alt = typeof props.alt === 'string' ? props.alt.trim() : '';
+  return alt || String(props.caption ?? '').trim();
+}
+
+/** width and height for an image, so the browser reserves the space before it loads. */
+export function dimensions(size: ImageSize | undefined, displayWidth?: number | null): { width?: number; height?: number } {
+  if (!size) return displayWidth ? { width: displayWidth } : {};
+  const width = displayWidth ?? size.width;
+  return { width, height: Math.round((width * size.height) / size.width) };
+}
+
+const sizeAttrs = (size: ImageSize | undefined, displayWidth?: number | null) =>
+  Object.entries(dimensions(size, displayWidth))
+    .map(([name, value]) => ` ${name}="${value}"`)
+    .join('');
+
+function renderImage(props: Json = {}, sizes: ImageSizes): string {
   const src = safeWebUrl(props.url);
   if (!src) return '';
   const caption = escapeHtml(props.caption);
   const width = positiveInt(Math.round(props.previewWidth));
-  const img = `<img src="${escapeHtml(src)}" alt="${caption}"${width ? ` width="${width}"` : ''} loading="lazy" decoding="async">`;
+  const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(imageAlt(props))}"${sizeAttrs(sizes[src], width)} loading="lazy" decoding="async">`;
   return `<figure${blockAttrs(props)}>${img}${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
 }
 
-function renderListItem(block: Json): string {
-  const children = renderBlocks(block.children);
+/** URLs of every image block, for looking up their sizes before rendering. */
+export function imageUrls(input: unknown): string[] {
+  return list(input).flatMap((block) => [
+    ...(block.type === 'image' && typeof block.props?.url === 'string' ? [block.props.url as string] : []),
+    ...imageUrls(block.children),
+  ]);
+}
+
+function renderListItem(block: Json, sizes: ImageSizes): string {
+  const children = renderBlocks(block.children, sizes);
   const inner = renderInline(block.content);
   const attrs = blockAttrs(block.props);
   if (block.type === 'checkListItem') {
@@ -130,12 +165,12 @@ function renderListItem(block: Json): string {
   return `<li${attrs}>${inner}${children}</li>`;
 }
 
-function renderBlock(block: Json): string {
+function renderBlock(block: Json, sizes: ImageSizes): string {
   const props: Json = block.props ?? {};
   const attrs = blockAttrs(props);
   const inner = () => renderInline(block.content);
   const children = () => {
-    const html = renderBlocks(block.children);
+    const html = renderBlocks(block.children, sizes);
     return html ? `<div class="nested">${html}</div>` : '';
   };
 
@@ -149,13 +184,13 @@ function renderBlock(block: Json): string {
       const level = Math.min(6, (positiveInt(props.level) ?? 1) + 1);
       const heading = `<h${level}${attrs}>${inner()}</h${level}>`;
       return props.isToggleable
-        ? `<details><summary>${heading}</summary>${renderBlocks(block.children)}</details>`
+        ? `<details><summary>${heading}</summary>${renderBlocks(block.children, sizes)}</details>`
         : heading + children();
     }
     case 'quote':
-      return `<blockquote${attrs}>${inner()}${renderBlocks(block.children)}</blockquote>`;
+      return `<blockquote${attrs}>${inner()}${renderBlocks(block.children, sizes)}</blockquote>`;
     case 'toggleListItem':
-      return `<details><summary${attrs}>${inner()}</summary>${renderBlocks(block.children)}</details>`;
+      return `<details><summary${attrs}>${inner()}</summary>${renderBlocks(block.children, sizes)}</details>`;
     case 'codeBlock': {
       const language = String(props.language ?? '').replace(/[^\w+#-]/g, '');
       return `<pre><code${language ? ` class="language-${language}"` : ''}>${escapeHtml(inlineText(block.content))}</code></pre>${children()}`;
@@ -163,7 +198,7 @@ function renderBlock(block: Json): string {
     case 'table':
       return renderTable(block.content) + children();
     case 'image':
-      return renderImage(props) + children();
+      return renderImage(props, sizes) + children();
     case 'divider':
       return `<hr>${children()}`;
     default:
@@ -172,20 +207,20 @@ function renderBlock(block: Json): string {
   }
 }
 
-export function renderBlocks(input: unknown): string {
+export function renderBlocks(input: unknown, sizes: ImageSizes = {}): string {
   const blocks = list(input);
   let html = '';
   for (let i = 0; i < blocks.length; ) {
     const type = blocks[i].type;
     const tag = LIST_TAGS[type];
     if (!tag) {
-      html += renderBlock(blocks[i++]);
+      html += renderBlock(blocks[i++], sizes);
       continue;
     }
     const start = type === 'numberedListItem' ? positiveInt(blocks[i].props?.start) : null;
     const open = start && start > 1 ? ` start="${start}"` : type === 'checkListItem' ? ' class="checklist"' : '';
     let items = '';
-    while (i < blocks.length && blocks[i].type === type) items += renderListItem(blocks[i++]);
+    while (i < blocks.length && blocks[i].type === type) items += renderListItem(blocks[i++], sizes);
     html += `<${tag}${open}>${items}</${tag}>`;
   }
   return html;
@@ -208,6 +243,6 @@ export function documentText(input: unknown): string {
     .trim();
 }
 
-export function renderDocument(blocks: unknown[]) {
-  return { html: renderBlocks(blocks), wordCount: countWords(documentText(blocks)) };
+export function renderDocument(blocks: unknown[], sizes: ImageSizes = {}) {
+  return { html: renderBlocks(blocks, sizes), wordCount: countWords(documentText(blocks)) };
 }

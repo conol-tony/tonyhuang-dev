@@ -31,11 +31,19 @@
 }
 
 .prose h3 {
-  font-size: 24px;
+  font-size: 25px;
 }
 
-.prose :is(h4, h5, h6) {
-  font-size: 20px;
+/* A step above body text, and set apart by weight and spacing rather than size alone. */
+.prose h4 {
+  font-size: 22px;
+}
+
+.prose :is(h5, h6) {
+  font-family: var(--sans);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .prose a {
@@ -65,6 +73,41 @@
   display: flex;
   align-items: baseline;
   gap: 12px;
+}
+
+/* The native disabled checkbox is tiny and grey; draw a box that matches the text. */
+.prose .check input {
+  flex: none;
+  position: relative;
+  top: 0.15em;
+  width: 0.9em;
+  height: 0.9em;
+  margin: 0;
+  border: 1.5px solid var(--text);
+  border-radius: 3px;
+  appearance: none;
+  background: #fff;
+}
+
+.prose .check input:checked {
+  background: var(--text);
+}
+
+.prose .check input:checked::after {
+  content: '';
+  position: absolute;
+  left: 30%;
+  top: 8%;
+  width: 30%;
+  height: 58%;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.prose .check input:checked + div > span {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
 .prose blockquote {
@@ -211,6 +254,10 @@
 
   .prose h3 {
     font-size: 22px;
+  }
+
+  .prose h4 {
+    font-size: 20px;
   }
 
   .prose pre {
