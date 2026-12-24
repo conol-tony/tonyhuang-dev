@@ -279,8 +279,26 @@
 
 .block-editor .bn-editor {
   min-height: 50vh;
+  color: var(--text);
   font-family: var(--serif);
   font-size: 19px;
+}
+
+.block-editor .bn-editor a {
+  color: inherit;
+}
+
+/* BlockNote sizes headings with --level; these match the published sizes. */
+.block-editor [data-content-type='heading'] {
+  --level: 30px;
+}
+
+.block-editor [data-content-type='heading'][data-level='2'] {
+  --level: 24px;
+}
+
+.block-editor [data-content-type='heading']:is([data-level='3'], [data-level='4'], [data-level='5'], [data-level='6']) {
+  --level: 20px;
 }
 
 .field .bn-editor {

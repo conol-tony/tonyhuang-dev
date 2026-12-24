@@ -49,7 +49,7 @@ const posts = await listPosts(env.DB, active.status);
                   Edited <LocalTime iso={post.updated_at} />
                 </>
               )}
-              · {post.word_count} words
+              {` · ${post.word_count} words`}
             </p>
           </div>
           <span class={`badge ${post.status}`}>{post.status}</span>

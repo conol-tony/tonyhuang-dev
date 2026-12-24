@@ -166,17 +166,15 @@ describe('publishing', () => {
 });
 
 describe('media', () => {
-  const upload = (type: string) => {
+  const upload = async (type: string) => {
     const form = new FormData();
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'x', { type }));
     const request = new Request(`${ORIGIN}/api/admin/media`, { method: 'POST', body: form });
-    return request.arrayBuffer().then((body) =>
-      site.request('/api/admin/media', {
-        method: 'POST',
-        headers: { cookie, origin: ORIGIN, 'content-type': request.headers.get('content-type')! },
-        body,
-      }),
-    );
+    return site.request('/api/admin/media', {
+      method: 'POST',
+      headers: { cookie, origin: ORIGIN, 'content-type': request.headers.get('content-type')! },
+      body: await request.arrayBuffer(),
+    });
   };
 
   it('stores an image in R2 and serves it publicly', async () => {
