@@ -1,0 +1,32 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { listProjects } from '../../../lib/projects';
+
+const projects = await listProjects(env.DB);
+---
+
+<AdminLayout title="Projects">
+  <div class="title-row">
+    <h1>Projects</h1>
+    <a class="button primary" href="/admin/projects/new">New project</a>
+  </div>
+  <ul class="rows">
+    {
+      projects.map((project) => (
+        <li>
+          <div>
+            <a class="row-title" href={`/admin/projects/${project.id}`}>
+              {project.title}
+            </a>
+            <p class="hint">
+              {project.sort_order} · {project.summary}
+            </p>
+          </div>
+          <span class={`badge ${project.status}`}>{project.status}</span>
+        </li>
+      ))
+    }
+  </ul>
+  {projects.length === 0 && <p class="hint">No projects yet.</p>}
+</AdminLayout>

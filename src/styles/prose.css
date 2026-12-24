@@ -1,0 +1,219 @@
+/* Typography for HTML produced by src/lib/render.ts. */
+
+.prose {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose p {
+  margin: 0 0 1.5em;
+}
+
+.prose :is(h2, h3, h4, h5, h6) {
+  margin: 1.9em 0 0.5em;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+
+.prose h2 {
+  font-size: 30px;
+}
+
+.prose h3 {
+  font-size: 24px;
+}
+
+.prose :is(h4, h5, h6) {
+  font-size: 20px;
+}
+
+.prose a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.prose :is(ul, ol) {
+  margin: 0 0 1.5em;
+  padding-left: 1.5em;
+}
+
+.prose li {
+  margin-bottom: 0.5em;
+}
+
+.prose li :is(ul, ol) {
+  margin: 0.5em 0 0;
+}
+
+.prose .checklist {
+  padding-left: 0;
+  list-style: none;
+}
+
+.prose .check {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.prose blockquote {
+  margin: 1.8em 0;
+  padding-left: 20px;
+  border-left: 3px solid var(--text);
+  font-style: italic;
+}
+
+.prose blockquote > :first-child {
+  margin-top: 1em;
+}
+
+.prose hr {
+  width: 120px;
+  margin: 2.6em auto;
+  border: 0;
+  border-top: 1px solid #bbb;
+}
+
+.prose code {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: #f2f2f2;
+  font-family: var(--mono);
+  font-size: 0.8em;
+}
+
+.prose pre {
+  margin: 0 0 1.8em;
+  padding: 20px 24px;
+  overflow-x: auto;
+  border-radius: 4px;
+  background: var(--wash);
+  line-height: 1.5;
+  tab-size: 2;
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: 15px;
+}
+
+.prose figure {
+  margin: 2.2em 0;
+}
+
+.prose figure img {
+  display: block;
+  margin-inline: auto;
+}
+
+.prose figure.align-right img {
+  margin-right: 0;
+}
+
+.prose figcaption {
+  margin-top: 10px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 14px;
+  text-align: center;
+}
+
+.prose .table-wrap {
+  margin: 0 0 1.8em;
+  overflow-x: auto;
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 17px;
+}
+
+.prose :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose details {
+  margin: 0 0 1.5em;
+}
+
+.prose summary {
+  cursor: pointer;
+}
+
+.prose summary > * {
+  display: inline;
+}
+
+.prose summary ~ * {
+  margin-top: 0.8em;
+}
+
+.prose .nested {
+  padding-left: 1.5em;
+}
+
+.prose .align-center {
+  text-align: center;
+}
+
+.prose .align-right {
+  text-align: right;
+}
+
+.prose .align-justify {
+  text-align: justify;
+}
+
+/* BlockNote's own palette, so published text matches the editor. */
+.prose .color-gray { color: #9b9a97; }
+.prose .color-brown { color: #64473a; }
+.prose .color-red { color: #e03e3e; }
+.prose .color-orange { color: #d9730d; }
+.prose .color-yellow { color: #dfab01; }
+.prose .color-green { color: #4d6461; }
+.prose .color-blue { color: #0b6e99; }
+.prose .color-purple { color: #6940a5; }
+.prose .color-pink { color: #ad1a72; }
+.prose .bg-gray { background: #ebeced; }
+.prose .bg-brown { background: #e9e5e3; }
+.prose .bg-red { background: #fbe4e4; }
+.prose .bg-orange { background: #f6e9d9; }
+.prose .bg-yellow { background: #fbf3db; }
+.prose .bg-green { background: #ddedea; }
+.prose .bg-blue { background: #ddebf1; }
+.prose .bg-purple { background: #eae4f2; }
+.prose .bg-pink { background: #f4dfeb; }
+
+@media (max-width: 600px) {
+  .prose {
+    font-size: 18px;
+  }
+
+  .prose h2 {
+    font-size: 26px;
+  }
+
+  .prose h3 {
+    font-size: 22px;
+  }
+
+  .prose pre {
+    padding: 16px;
+  }
+}

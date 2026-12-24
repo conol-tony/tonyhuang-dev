@@ -1,0 +1,58 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import {
+  SESSION_COOKIE,
+  SESSION_SECONDS,
+  clearAttempts,
+  clientKey,
+  createSession,
+  isConfigured,
+  registerAttempt,
+  verifyPassword,
+  verifySession,
+} from '../../lib/auth';
+
+const requested = Astro.url.searchParams.get('next') ?? '';
+const next = /^\/admin(?:[/?]|$)/.test(requested) ? requested : '/admin';
+let error = '';
+
+if (!isConfigured(env)) {
+  error = 'Sign-in is off until ADMIN_PASSWORD and SESSION_SECRET are set.';
+  Astro.response.status = 503;
+} else if (Astro.request.method === 'POST') {
+  const client = clientKey(Astro.clientAddress);
+  const password = (await Astro.request.formData()).get('password');
+  if (!(await registerAttempt(env.DB, client))) {
+    error = 'Too many attempts. Wait 15 minutes and try again.';
+    Astro.response.status = 429;
+  } else if (await verifyPassword(env, String(password ?? ''))) {
+    await clearAttempts(env.DB, client);
+    Astro.cookies.set(SESSION_COOKIE, await createSession(env), {
+      httpOnly: true,
+      secure: Astro.url.protocol === 'https:',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: SESSION_SECONDS,
+    });
+    return Astro.redirect(next, 303);
+  } else {
+    error = 'That password is not right.';
+    Astro.response.status = 401;
+  }
+} else if (await verifySession(env, Astro.cookies.get(SESSION_COOKIE)?.value)) {
+  return Astro.redirect(next);
+}
+---
+
+<AdminLayout title="Sign in" bare>
+  <form method="post" class="login">
+    <h1>Sign in</h1>
+    <label class="field">
+      <span>Password</span>
+      <input type="password" name="password" required autofocus autocomplete="current-password" />
+    </label>
+    {error && <p class="error" role="alert">{error}</p>}
+    <button class="button primary">Sign in</button>
+  </form>
+</AdminLayout>

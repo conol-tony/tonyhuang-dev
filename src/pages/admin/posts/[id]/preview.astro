@@ -1,0 +1,18 @@
+---
+import { env } from 'cloudflare:workers';
+import Article from '../../../../components/Article.astro';
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import { getPost } from '../../../../lib/posts';
+import { getProfile } from '../../../../lib/profile';
+
+const [post, profile] = await Promise.all([getPost(env.DB, Astro.params.id!), getProfile(env.DB)]);
+if (!post) return new Response(null, { status: 404 });
+---
+
+<BaseLayout title={post.title} preview>
+  <div slot="banner" class="preview-bar">
+    <span>Preview · {post.status}</span>
+    <a href={`/admin/posts/${post.id}`}>Back to editor</a>
+  </div>
+  <Article post={post} author={profile.name} />
+</BaseLayout>

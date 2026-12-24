@@ -1,0 +1,82 @@
+---
+import { env } from 'cloudflare:workers';
+import LocalTime from '../../../../components/admin/LocalTime.astro';
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import { getPost, getRevision, listRevisions } from '../../../../lib/posts';
+
+const post = await getPost(env.DB, Astro.params.id!);
+if (!post) return new Response(null, { status: 404 });
+
+const revisions = await listRevisions(env.DB, post.id);
+const selectedId = Astro.url.searchParams.get('v') ?? revisions[0]?.id;
+const selected = selectedId ? await getRevision(env.DB, post.id, selectedId) : null;
+if (selectedId && !selected) return new Response(null, { status: 404 });
+const isCurrent = selected && selected.title === post.title && selected.content_json === post.content_json;
+const base = `/admin/posts/${post.id}`;
+---
+
+<AdminLayout title={`History of ${post.title}`}>
+  <div class="title-row">
+    <h1>History</h1>
+    <a class="button" href={base}>Back to editor</a>
+  </div>
+  <div class="history">
+    <ol class="versions" aria-label="Versions">
+      {
+        revisions.map((revision) => (
+          <li>
+            <a href={`${base}/history?v=${revision.id}`} aria-current={revision.id === selected?.id ? 'true' : undefined}>
+              <LocalTime iso={revision.created_at} />
+              <span class="hint">
+                {revision.label} · {revision.word_count} words
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ol>
+    {
+      selected ? (
+        <section aria-label="Selected version">
+          <div class="row version-actions">
+            {isCurrent ? (
+              <span class="hint">This matches the current version.</span>
+            ) : (
+              <button
+                class="button primary"
+                data-restore={selected.id}
+                data-post={post.id}
+                data-live={post.status === 'published' ? '' : undefined}
+              >
+                Restore this version
+              </button>
+            )}
+            <span class="error" role="alert" id="restore-error" />
+          </div>
+          <h2 class="version-title">{selected.title}</h2>
+          <div class="prose" set:html={selected.html} />
+        </section>
+      ) : (
+        <p class="hint">No versions yet.</p>
+      )
+    }
+  </div>
+</AdminLayout>
+
+<script>
+  import { send } from '../../../../components/admin/client';
+
+  const button = document.querySelector<HTMLButtonElement>('[data-restore]');
+  button?.addEventListener('click', async () => {
+    const { restore, post, live } = button.dataset;
+    if (live !== undefined && !confirm('This post is published. Restoring changes what readers see now. Continue?')) return;
+    button.disabled = true;
+    try {
+      await send('POST', `/api/admin/posts/${post}/restore`, { revision_id: restore });
+      location.href = `/admin/posts/${post}/history`;
+    } catch (error) {
+      document.getElementById('restore-error')!.textContent = (error as Error).message;
+      button.disabled = false;
+    }
+  });
+</script>
