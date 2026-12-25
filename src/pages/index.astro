@@ -19,7 +19,7 @@ const initials = profile.name
   .slice(0, 2);
 ---
 
-<BaseLayout description={profile.headline || undefined} image={profile.avatar_url}>
+<BaseLayout description={profile.headline || undefined} image={profile.avatar_url} standfirst={!!profile.headline}>
   <section class="profile">
     {
       profile.avatar_url ? (
@@ -32,7 +32,7 @@ const initials = profile.name
     }
     <h1>{profile.name}</h1>
     {profile.headline && <p class="headline">{profile.headline}</p>}
-    {profile.location && <p class="meta">{profile.location}</p>}
+    {profile.location && <p class="label">{profile.location}</p>}
     <div class="prose" set:html={profile.bio_html} />
     {
       profile.links.length > 0 && (

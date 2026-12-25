@@ -20,9 +20,11 @@
 
 .prose {
   font-family: var(--serif);
-  font-size: 20px;
+  font-size: var(--size-text);
+  font-variation-settings: var(--opsz-text);
   line-height: 1.6;
   overflow-wrap: break-word;
+  text-wrap: pretty;
 }
 
 .prose > :first-child {
@@ -34,48 +36,75 @@
 }
 
 .prose p {
-  margin: 0 0 1.5em;
+  margin: 0 0 1.25em;
 }
 
 .prose :is(h2, h3, h4, h5, h6) {
-  margin: 1.9em 0 0.5em;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.012em;
+  margin: 1.6em 0 0.5em;
+  font-weight: 500;
+  font-variation-settings: normal;
+  line-height: 1.2;
+  text-wrap: balance;
 }
 
 .prose h2 {
-  font-size: 30px;
+  margin: 1.75em 0 0.5em;
+  font-size: var(--size-h2);
+  line-height: 1.12;
+  letter-spacing: -0.024em;
 }
 
 .prose h3 {
-  font-size: 25px;
+  font-size: var(--size-h3);
+  letter-spacing: -0.014em;
 }
 
-/* A step above body text, and set apart by weight and spacing rather than size alone. */
+/* Close to text size, so the italic sets it apart. */
 .prose h4 {
-  font-size: 22px;
+  font-size: var(--size-h4);
+  font-style: italic;
 }
 
 .prose :is(h5, h6) {
   font-family: var(--sans);
-  font-size: 15px;
-  letter-spacing: 0.04em;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
+/* A heading right under another belongs to it. */
+.prose h2 + h3,
+.prose h3 + h4 {
+  margin-top: 0.8em;
+}
+
+.prose strong {
+  font-weight: 650;
+}
+
 .prose a {
+  text-decoration-color: #8a8a8a;
   text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  text-underline-offset: 0.2em;
+}
+
+.prose a:hover {
+  text-decoration-color: currentcolor;
 }
 
 .prose :is(ul, ol) {
-  margin: 0 0 1.5em;
-  padding-left: 1.5em;
+  margin: 0 0 1.25em;
+  padding-left: 1.4em;
 }
 
 .prose li {
-  margin-bottom: 0.5em;
+  margin-bottom: 0.4em;
+}
+
+.prose li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .prose li :is(ul, ol) {
@@ -129,45 +158,63 @@
 }
 
 .prose blockquote {
-  margin: 1.8em 0;
-  padding-left: 20px;
-  border-left: 3px solid var(--text);
+  margin: 2em 0;
+  padding-block: 1.1em 1.2em;
+  border-block: 1px solid var(--rule);
+  border-top-color: var(--text);
+  font-size: 1.08em;
   font-style: italic;
+  line-height: 1.5;
 }
 
-.prose blockquote > :first-child {
-  margin-top: 1em;
+/* Emphasis inside italics goes back to upright. */
+.prose blockquote :is(strong, em) {
+  font-style: normal;
+}
+
+.prose blockquote > :last-child {
+  margin-bottom: 0;
 }
 
 .prose hr {
-  width: 120px;
-  margin: 2.6em auto;
+  margin: 2.6em 0;
   border: 0;
-  border-top: 1px solid #bbb;
+  color: var(--muted);
+  line-height: 1;
+  text-align: center;
+}
+
+.prose hr::before {
+  content: '· · ·';
+  font-size: 1.4em;
+  word-spacing: 0.5em;
 }
 
 .prose code {
-  padding: 2px 5px;
+  padding: 0.1em 0.3em;
   border-radius: 3px;
-  background: #f2f2f2;
+  background: var(--wash);
   font-family: var(--mono);
-  font-size: 0.8em;
+  font-size: 0.82em;
+  font-style: normal;
+  font-weight: 400;
 }
 
 .prose pre {
-  margin: 0 0 1.8em;
+  margin: 1.6em 0;
   padding: 20px 24px;
   overflow-x: auto;
   border-radius: 4px;
   background: var(--wash);
-  line-height: 1.5;
+  font-size: var(--size-code);
+  line-height: 1.65;
   tab-size: 2;
 }
 
 .prose pre code {
   padding: 0;
   background: none;
-  font-size: 15px;
+  font-size: inherit;
 }
 
 /* Kinds of token from src/lib/highlight.ts. */
@@ -220,7 +267,7 @@
 }
 
 .prose figure {
-  margin: 2.2em 0;
+  margin: 2.4em 0;
 }
 
 .prose figure img {
@@ -233,22 +280,26 @@
 }
 
 .prose figcaption {
-  margin-top: 10px;
+  margin-top: 12px;
   color: var(--muted);
   font-family: var(--sans);
-  font-size: 14px;
-  text-align: center;
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  text-wrap: balance;
 }
 
 .prose .table-wrap {
-  margin: 0 0 1.8em;
+  margin: 2em 0;
   overflow-x: auto;
 }
 
 .prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 17px;
+  border-top: 1px solid var(--text);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
 }
 
 .prose :is(th, td) {
@@ -258,8 +309,22 @@
   vertical-align: top;
 }
 
+.prose th {
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.prose tr > :first-child {
+  padding-left: 0;
+}
+
+.prose tr > :last-child {
+  padding-right: 0;
+}
+
 .prose details {
-  margin: 0 0 1.5em;
+  margin: 0 0 1.25em;
 }
 
 .prose summary {
@@ -311,22 +376,6 @@
 .prose .bg-pink { background: #f4dfeb; }
 
 @media (max-width: 600px) {
-  .prose {
-    font-size: 18px;
-  }
-
-  .prose h2 {
-    font-size: 26px;
-  }
-
-  .prose h3 {
-    font-size: 22px;
-  }
-
-  .prose h4 {
-    font-size: 20px;
-  }
-
   .prose pre {
     padding: 16px;
   }

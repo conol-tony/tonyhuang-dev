@@ -1,5 +1,7 @@
 ---
-import serifLatin from '@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2?url';
+import sans from '@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url';
+import serif from '@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2?url';
+import serifItalic from '@fontsource-variable/newsreader/files/newsreader-latin-wght-italic.woff2?url';
 import '../styles/global.css';
 import { DEFAULT_OG_IMAGE, NAV, SITE } from '../consts';
 
@@ -20,11 +22,13 @@ interface Props {
   preview?: boolean;
   /** Keep out of search engines but still a normal page. */
   noindex?: boolean;
+  /** The page opens with an italic line under its title, so that font is needed at once. */
+  standfirst?: boolean;
   /** The language of the page's own text; Chinese posts set 'zh'. */
   lang?: string;
 }
 
-const { title, description = SITE.description, image, article, preview = false, noindex = false, lang = 'en' } = Astro.props;
+const { title, description = SITE.description, image, article, preview = false, noindex = false, standfirst = false, lang = 'en' } = Astro.props;
 const path = Astro.url.pathname.replace(/(.)\/$/, '$1');
 const pageTitle = title ? `${title} — ${SITE.title}` : SITE.title;
 const canonical = new URL(path, SITE.url).href;
@@ -59,7 +63,9 @@ const jsonLd = preview
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" href={serifLatin} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={serif} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
+    {standfirst && <link rel="preload" href={serifItalic} as="font" type="font/woff2" crossorigin />}
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
     {preview || noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}

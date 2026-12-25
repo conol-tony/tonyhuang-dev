@@ -1,17 +1,13 @@
-/* Roman and italic, with the optical-size axis: the same face works for text and titles. */
-@import '@fontsource-variable/source-serif-4/opsz.css';
-@import '@fontsource-variable/source-serif-4/opsz-italic.css';
+@import './fonts.css';
 @import './prose.css';
 
 :root {
   --text: #242424;
+  --soft: #555;
   --muted: #6b6b6b;
   --rule: #e6e6e6;
   --wash: #f7f7f7;
   --column: 680px;
-  --serif: 'Source Serif 4 Variable', Charter, 'Bitstream Charter', Georgia, 'Noto Serif CJK SC', 'Songti SC', serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans CJK SC', sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light;
 }
 
@@ -33,7 +29,8 @@ body {
   background: #fff;
   color: var(--text);
   font-family: var(--serif);
-  font-size: 18px;
+  font-size: 1.125rem;
+  font-variation-settings: var(--opsz-text);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -58,9 +55,10 @@ h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
+  font-weight: 500;
+  font-variation-settings: normal; /* back to the optical size that suits the font size */
+  line-height: 1.15;
+  letter-spacing: -0.018em;
   text-wrap: balance;
   overflow-wrap: break-word;
 }
@@ -69,7 +67,20 @@ h3 {
   margin: 0;
   color: var(--muted);
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: 0.875rem;
+}
+
+/* Small tracked capitals for facts about a page: dates, status, tags. */
+.label {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.07em;
+  line-height: 1.5;
+  text-transform: uppercase;
 }
 
 /* Frame */
@@ -111,9 +122,10 @@ main,
 }
 
 .wordmark {
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-size: 1.5rem;
+  font-weight: 500;
+  font-variation-settings: normal;
+  letter-spacing: -0.02em;
   text-decoration: none;
 }
 
@@ -121,7 +133,8 @@ main,
   display: flex;
   gap: 24px;
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: 0.9375rem;
+  font-weight: 450;
 }
 
 .site-header nav a {
@@ -147,12 +160,14 @@ main {
   padding-block: 24px 40px;
   color: var(--muted);
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .page-title {
-  margin-bottom: 40px;
-  font-size: 42px;
+  margin-bottom: 36px;
+  font-size: var(--size-page);
+  line-height: 1;
+  letter-spacing: -0.035em;
 }
 
 .empty {
@@ -166,24 +181,36 @@ main {
   place-items: center;
   width: 96px;
   height: 96px;
-  margin-bottom: 24px;
+  margin-bottom: 36px;
   border-radius: 50%;
   object-fit: cover;
   background: var(--text);
   color: #fff;
-  font-size: 34px;
-  font-weight: 600;
+  font-size: 38px;
+  font-weight: 500;
+  font-variation-settings: normal;
+  letter-spacing: -0.02em;
 }
 
 .profile h1 {
-  font-size: 42px;
+  font-size: var(--size-page);
+  line-height: 1;
+  letter-spacing: -0.035em;
 }
 
+/* The sentence under a title: the italic keeps it apart from the text that follows. */
+.standfirst,
 .headline {
-  margin: 12px 0 8px;
-  color: var(--muted);
-  font-size: 22px;
+  margin: 20px 0 0;
+  color: var(--soft);
+  font-size: var(--size-lead);
+  font-style: italic;
   line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.profile .label {
+  margin-top: 16px;
 }
 
 .profile .prose {
@@ -207,7 +234,7 @@ main {
 }
 
 .home-section {
-  margin-top: 72px;
+  margin-top: 88px;
 }
 
 .section-head {
@@ -220,13 +247,15 @@ main {
 }
 
 .section-head h2 {
-  font-size: 22px;
+  font-size: var(--size-h2);
+  letter-spacing: -0.022em;
 }
 
 .section-head a {
   color: var(--muted);
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: 0.875rem;
+  text-underline-offset: 4px;
 }
 
 /* Lists */
@@ -238,7 +267,7 @@ main {
 }
 
 .post-list li {
-  padding-block: 28px;
+  padding-block: 32px;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -248,7 +277,9 @@ main {
 }
 
 .post-list :is(h2, h3) {
-  font-size: 24px;
+  font-size: var(--size-h2);
+  line-height: 1.12;
+  letter-spacing: -0.024em;
 }
 
 .post-list a:hover :is(h2, h3) {
@@ -258,12 +289,13 @@ main {
 }
 
 .excerpt {
-  margin: 8px 0 0;
-  color: var(--muted);
+  margin: 10px 0 0;
+  color: var(--soft);
+  text-wrap: pretty;
 }
 
-.post-list .meta {
-  margin-top: 14px;
+.post-list .label {
+  margin-top: 16px;
 }
 
 .project-list {
@@ -296,7 +328,7 @@ main {
 }
 
 .project-list :is(h2, h3) {
-  font-size: 21px;
+  font-size: 1.5rem;
 }
 
 .project-list :is(h2, h3) a {
@@ -310,8 +342,10 @@ main {
 }
 
 .project-list p:not(.meta) {
-  margin: 8px 0 20px;
-  font-size: 17px;
+  margin: 6px 0 22px;
+  color: var(--soft);
+  font-size: 1.0625rem;
+  text-wrap: pretty;
 }
 
 .project-list .meta {
@@ -327,46 +361,32 @@ main {
   text-underline-offset: 4px;
 }
 
-/* A label, not a link: outlined and quiet. */
 .status {
   display: contents;
   list-style: none;
 }
 
-.status li {
-  padding: 1px 9px;
-  border: 1px solid var(--rule);
-  border-radius: 99px;
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 0.02em;
-}
-
 /* Article */
 
 .article-header {
-  margin-bottom: 40px;
+  margin-bottom: 44px;
 }
 
 .article-header h1 {
-  font-size: 46px;
-  line-height: 1.15;
-}
-
-.standfirst {
-  margin: 16px 0 0;
-  color: var(--muted);
-  font-size: 22px;
-  line-height: 1.4;
+  font-size: var(--size-title);
+  line-height: 1.03;
+  letter-spacing: -0.032em;
 }
 
 .byline {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
   margin: 28px 0 0;
   font-family: var(--sans);
-  font-size: 16px;
+  font-size: 0.9375rem;
+  font-weight: 500;
 }
 
 .byline a {
@@ -382,7 +402,7 @@ main {
   gap: 24px;
   margin: 24px 0 0;
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .cover {
@@ -393,12 +413,9 @@ main {
 }
 
 .tags {
-  margin: 56px 0 0;
+  margin: 64px 0 0;
   padding-top: 20px;
   border-top: 1px solid var(--rule);
-  color: var(--muted);
-  font-family: var(--sans);
-  font-size: 14px;
 }
 
 /* Shown above the site when the author previews unpublished work. */
@@ -422,14 +439,13 @@ main {
     padding-block: 28px 64px;
   }
 
-  .page-title,
-  .profile h1,
-  .article-header h1 {
-    font-size: 34px;
+  .home-section {
+    margin-top: 64px;
   }
+}
 
-  .standfirst,
-  .headline {
-    font-size: 20px;
-  }
+/* Chinese and Japanese have no italic, and their characters are not spaced like letters. */
+:is(:lang(zh), :lang(ja)) :is(h1, h2, h3, h4, .standfirst) {
+  font-style: normal;
+  letter-spacing: normal;
 }

@@ -21,7 +21,7 @@ const { projects, heading: Heading = 'h2' } = Astro.props;
         <div class="meta">
           {project.tags.length > 0 && (
             <ul class="status" aria-label="Status">
-              {project.tags.map((tag) => <li>{tag}</li>)}
+              {project.tags.map((tag) => <li class="label">{tag}</li>)}
             </ul>
           )}
           {project.url && <a href={project.url}>Website</a>}

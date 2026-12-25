@@ -80,6 +80,10 @@ Local D1 and R2 live in `.cloudflare/state`; delete that folder to start over.
 
 **Starting content.** `migrations/0002_seed_content.sql` imports the old site's essays; `0004_seed_editor_notes.sql` adds a dated editor's note to the two that describe the old site, if they are still unedited. The "TH" initials on the profile are a stand-in until a photo is uploaded.
 
+### Typography
+
+`src/styles/fonts.css` holds the font families, their metric-matched fallbacks and the type scale; the public site and the admin both load it. Newsreader sets titles and text, Instrument Sans the navigation, dates and captions, IBM Plex Mono the code. `src/styles/prose.css` styles article bodies, and `src/styles/admin.css` repeats its look inside the editor, so change the two together.
+
 ## Deploying
 
 One-time setup:

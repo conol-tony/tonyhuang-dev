@@ -18,7 +18,7 @@ const { posts, heading: Heading = 'h2' } = Astro.props;
           <Heading>{post.title}</Heading>
           {post.excerpt && <p class="excerpt">{post.excerpt}</p>}
         </a>
-        <p class="meta">
+        <p class="label">
           <time datetime={liveDate(post)}>{formatDate(liveDate(post))}</time> · {readingMinutes(post.word_count)} min read
         </p>
       </li>

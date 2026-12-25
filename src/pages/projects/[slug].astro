@@ -14,6 +14,7 @@ const sizes = await mediaSizes(env.DB, [project.image_url]);
 ---
 
 <BaseLayout
+  standfirst={!!project.summary}
   title={project.title}
   description={project.summary || undefined}
   image={project.image_url}

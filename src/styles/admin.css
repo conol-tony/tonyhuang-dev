@@ -1,7 +1,6 @@
 @import 'tailwindcss';
 @import '@blocknote/shadcn/style.css';
-@import '@fontsource-variable/source-serif-4/opsz.css';
-@import '@fontsource-variable/source-serif-4/opsz-italic.css';
+@import './fonts.css';
 @import './prose.css';
 
 /* BlockNote's shadcn components are styled with Tailwind classes. */
@@ -41,9 +40,6 @@
   --rule: #e2e2e2;
   --danger: #b3261e;
   --ring-focus: #3b6fd8;
-  --serif: 'Source Serif 4 Variable', Charter, 'Bitstream Charter', Georgia, 'Noto Serif CJK SC', 'Songti SC', serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans CJK SC', sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light;
 }
 
@@ -318,10 +314,10 @@
   field-sizing: content;
   overflow-wrap: break-word;
   font-family: var(--serif);
-  font-size: 40px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
+  font-size: var(--size-title);
+  font-weight: 500;
+  line-height: 1.03;
+  letter-spacing: -0.032em;
 }
 
 .title-input[aria-invalid] {
@@ -333,7 +329,29 @@
   padding-inline: var(--gutter);
   color: var(--text);
   font-family: var(--serif);
-  font-size: 20px;
+  font-size: var(--size-text);
+  font-variation-settings: var(--opsz-text);
+}
+
+.block-editor .bn-block-outer {
+  line-height: 1.6;
+}
+
+/* Space between blocks, close to the published page. BlockNote adds 3px of its own above and below. */
+.block-editor .bn-block-outer + .bn-block-outer {
+  margin-top: 0.9em;
+}
+
+.block-editor .bn-block-outer:has(> .bn-block > [data-content-type$='ListItem']) + .bn-block-outer:has(> .bn-block > [data-content-type$='ListItem']) {
+  margin-top: 0.1em;
+}
+
+.block-editor .bn-block-outer + .bn-block-outer:has(> .bn-block > [data-content-type='heading']) {
+  margin-top: 1.6em;
+}
+
+.block-editor .bn-block-outer:has(> .bn-block > [data-content-type='heading']) + .bn-block-outer {
+  margin-top: 0.4em;
 }
 
 /* Code looks as it does when published: light, in the same colours, scrolling sideways inside its box. */
@@ -347,8 +365,8 @@
   max-width: 100%;
   padding: 20px 24px;
   font-family: var(--mono);
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: var(--size-code);
+  line-height: 1.65;
 }
 
 .block-editor .bn-block-content[data-content-type='codeBlock'] > div > select {
@@ -378,21 +396,131 @@
   color: inherit;
 }
 
-/* BlockNote sizes headings with --level; these match the published sizes. */
+/*
+ * The rest of the text as src/styles/prose.css sets it. BlockNote sizes headings with --level, and
+ * its level 1 is published as h2. The long selectors match the weight of BlockNote's own.
+ */
 .block-editor [data-content-type='heading'] {
-  --level: 30px;
+  --level: var(--size-h2);
+  letter-spacing: -0.024em;
+  line-height: 1.12;
+}
+
+.block-editor .bn-block-outer .bn-block > .bn-block-content[data-content-type='heading'] {
+  font-weight: 500;
+  font-variation-settings: normal;
+}
+
+.block-editor [data-content-type='heading'] > * {
+  font-weight: inherit;
+}
+
+.block-editor [data-content-type='heading']:is([data-level='4'], [data-level='5'], [data-level='6']) > * {
+  font-weight: 600;
+}
+
+/* The block handles sit beside the first line; BlockNote's heights expect its larger headings. */
+.block-editor .bn-side-menu[data-block-type='heading'][data-level='1'] {
+  height: 46px;
+}
+
+.block-editor .bn-side-menu[data-block-type='heading'][data-level='2'] {
+  height: 38px;
+}
+
+.block-editor .bn-side-menu[data-block-type='heading'][data-level='3'] {
+  height: 32px;
 }
 
 .block-editor [data-content-type='heading'][data-level='2'] {
-  --level: 25px;
+  --level: var(--size-h3);
+  letter-spacing: -0.014em;
+  line-height: 1.2;
 }
 
 .block-editor [data-content-type='heading'][data-level='3'] {
-  --level: 22px;
+  --level: var(--size-h4);
+  font-style: italic;
+  letter-spacing: normal;
+  line-height: 1.2;
 }
 
 .block-editor [data-content-type='heading']:is([data-level='4'], [data-level='5'], [data-level='6']) {
-  --level: 20px;
+  --level: 0.8125rem;
+  font-family: var(--sans);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.block-editor [data-content-type='quote'] blockquote {
+  flex: 1;
+  padding: 1.1em 0 1.2em;
+  border: solid var(--rule);
+  border-width: 1px 0;
+  border-top-color: var(--text);
+  color: inherit;
+  font-size: 1.08em;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.block-editor .bn-inline-content strong {
+  font-weight: 650;
+}
+
+.block-editor [data-content-type='quote'] :is(strong, em) {
+  font-style: normal;
+}
+
+.block-editor [data-content-type='divider'] hr {
+  height: auto;
+  margin: 1em 0;
+  overflow: visible;
+  border: 0;
+  color: var(--muted);
+  line-height: 1;
+  text-align: center;
+}
+
+.block-editor [data-content-type='divider'] hr::before {
+  content: '· · ·';
+  font-size: 1.4em;
+  word-spacing: 0.5em;
+}
+
+/* Tables keep their grid while editing, since the cells are what you click. */
+.block-editor [data-content-type='table'] table {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.block-editor [data-content-type='table'] th {
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.block-editor .bn-file-caption {
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.block-editor .bn-inline-content code {
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+  background: var(--wash);
+  font-family: var(--mono);
+  font-size: 0.82em;
+  font-style: normal;
+}
+
+.block-editor [data-content-type='codeBlock'] .bn-inline-content {
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
 }
 
 .field .bn-editor {
@@ -562,9 +690,10 @@
 .version-title {
   margin-bottom: 24px;
   font-family: var(--serif);
-  font-size: 36px;
-  font-weight: 700;
-  line-height: 1.2;
+  font-size: var(--size-title);
+  font-weight: 500;
+  line-height: 1.03;
+  letter-spacing: -0.032em;
 }
 
 /* Tailwind's reset removes these; published pages have them. */
@@ -614,14 +743,6 @@
 
   .editor aside {
     padding-inline: 16px;
-  }
-
-  .title-input {
-    font-size: 32px;
-  }
-
-  .block-editor .bn-editor {
-    font-size: 18px;
   }
 
   .block-editor .bn-block-content[data-content-type='codeBlock'] > pre {

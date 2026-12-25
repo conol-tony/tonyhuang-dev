@@ -17,6 +17,7 @@ const sizes = await mediaSizes(env.DB, [post.cover_url]);
 ---
 
 <BaseLayout
+  standfirst={!!post.excerpt}
   title={post.title}
   description={post.excerpt || undefined}
   image={post.cover_url}
