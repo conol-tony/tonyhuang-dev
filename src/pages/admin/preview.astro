@@ -1,0 +1,69 @@
+---
+/** Renders what is in an editor right now, saved or not. The editors post their state here in a new tab. */
+import { env } from 'cloudflare:workers';
+import Article from '../../components/Article.astro';
+import ProjectDetail from '../../components/ProjectDetail.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import * as input from '../../lib/input';
+import { documentImageSizes, mediaSizes } from '../../lib/media';
+import { getPost, type Post } from '../../lib/posts';
+import { getProfile } from '../../lib/profile';
+import type { Project } from '../../lib/projects';
+import { renderDocument } from '../../lib/render';
+import { countWords, documentLang } from '../../lib/text';
+
+if (Astro.request.method !== 'POST') return Astro.redirect('/admin');
+const raw = (await Astro.request.formData()).get('data');
+let data: input.Body;
+try {
+  data = JSON.parse(String(raw ?? ''));
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
+} catch {
+  return new Response('Nothing to preview', { status: 400 });
+}
+
+const { blocks } = input.document(data);
+const text = (key: string) => (typeof data[key] === 'string' ? (data[key] as string).trim() : '');
+const link = (key: string) => {
+  const value = text(key);
+  return value ? input.linkTarget(value) : null;
+};
+const alt = (key: string) => (typeof data[key] === 'string' ? (data[key] as string) : null);
+const tags = Array.isArray(data.tags) ? data.tags.map(String) : [];
+const now = new Date().toISOString();
+const isProject = data.kind === 'project';
+const image = isProject ? link('image_url') : link('cover_url');
+const sizes = await mediaSizes(env.DB, [image]);
+const status = text('status') || 'draft';
+
+// A saved post keeps its own dates; only a new one is dated now.
+const saved = !isProject && text('id') ? await getPost(env.DB, text('id'), now) : null;
+const { html, wordCount } = await renderDocument(blocks, await documentImageSizes(env.DB, blocks), saved?.html);
+const post: Post = {
+  id: text('id'), slug: text('slug'), title: text('title') || 'Untitled', excerpt: text('excerpt'),
+  cover_url: image, cover_alt: alt('cover_alt'), tags, status: 'draft', scheduled_for: null,
+  published_at: null, content_json: '[]', html, word_count: wordCount || countWords(text('title')), created_at: now, updated_at: now,
+  ...(saved && { status: saved.status, scheduled_for: saved.scheduled_for, published_at: saved.published_at, created_at: saved.created_at }),
+};
+const project: Project = {
+  id: text('id'), slug: text('slug'), title: text('title') || 'Untitled', summary: text('summary'), content_json: '[]', html,
+  url: link('url'), repo_url: link('repo_url'), image_url: image, image_alt: alt('image_alt'), tags,
+  status: 'draft', sort_order: 0, published_at: null, created_at: now, updated_at: now,
+};
+const profile = isProject ? null : await getProfile(env.DB);
+const back = `/admin/${isProject ? 'projects' : 'posts'}/${text('id') || 'new'}`;
+---
+
+<BaseLayout title={isProject ? project.title : post.title} preview lang={documentLang(`${text('title')} ${html}`)}>
+  <div slot="banner" class="preview-bar">
+    <span>Preview of the editor as it is now · {status}{text('id') ? '' : ' · not saved yet'}</span>
+    <a href={back}>Back to editor</a>
+  </div>
+  {
+    isProject ? (
+      <ProjectDetail project={project} imageSize={image ? sizes[image] : undefined} />
+    ) : (
+      <Article post={post} author={profile!.name} coverSize={image ? sizes[image] : undefined} />
+    )
+  }
+</BaseLayout>

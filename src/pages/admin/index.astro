@@ -1,0 +1,66 @@
+---
+import { env } from 'cloudflare:workers';
+import LocalTime from '../../components/admin/LocalTime.astro';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { displayTitle, liveDate, listPosts, type PostStatus } from '../../lib/posts';
+import { plural } from '../../lib/text';
+
+const filters: { status?: PostStatus; label: string }[] = [
+  { label: 'All' },
+  { status: 'draft', label: 'Drafts' },
+  { status: 'scheduled', label: 'Scheduled' },
+  { status: 'published', label: 'Published' },
+];
+const active = filters.find((filter) => filter.status === Astro.url.searchParams.get('status')) ?? filters[0];
+const posts = await listPosts(env.DB, active.status);
+---
+
+<AdminLayout title="Posts">
+  <div class="title-row">
+    <h1>Posts</h1>
+    <a class="button primary" href="/admin/posts/new">New post</a>
+  </div>
+  <nav class="filters" aria-label="Filter by status">
+    {
+      filters.map((filter) => (
+        <a
+          href={filter.status ? `/admin?status=${filter.status}` : '/admin'}
+          aria-current={filter === active ? 'page' : undefined}
+        >
+          {filter.label}
+        </a>
+      ))
+    }
+  </nav>
+  <ul class="rows">
+    {
+      posts.map((post) => (
+        <li>
+          <div>
+            <a class="row-title" href={`/admin/posts/${post.id}`}>
+              {displayTitle(post)}
+            </a>
+            <p class="hint">
+              {post.status === 'scheduled' && post.scheduled_for ? (
+                <>
+                  Goes live <LocalTime iso={post.scheduled_for} />
+                </>
+              ) : post.status === 'published' ? (
+                <>
+                  Live since <LocalTime iso={liveDate(post)} />
+                </>
+              ) : (
+                <>
+                  Edited <LocalTime iso={post.updated_at} />
+                </>
+              )}
+              {` · ${plural(post.word_count, 'word')}`}
+            </p>
+          </div>
+          <span class={`badge ${post.status}`}>{post.status}</span>
+        </li>
+      ))
+    }
+  </ul>
+  {posts.length === 0 && <p class="hint">No posts here.</p>}
+</AdminLayout>

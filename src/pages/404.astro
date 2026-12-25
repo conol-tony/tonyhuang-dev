@@ -2,10 +2,9 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 ---
 
-<BaseLayout title="Not found">
-  <h1>404</h1>
-  <p class="lede">That page doesn’t exist.</p>
-  <p>
-    Try the <a href="/">home page</a>, or the <a href="/writing/">writing</a>.
+<BaseLayout title="Not found" preview>
+  <h1 class="page-title">Page not found</h1>
+  <p class="empty">
+    There is nothing at this address. Try the <a href="/blog">blog</a> or the <a href="/">home page</a>.
   </p>
 </BaseLayout>

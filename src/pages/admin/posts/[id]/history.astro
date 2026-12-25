@@ -1,0 +1,136 @@
+---
+import { env } from 'cloudflare:workers';
+import LocalTime from '../../../../components/admin/LocalTime.astro';
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import {
+  REVISIONS_PER_PAGE,
+  countRevisions,
+  displayTitle,
+  getPost,
+  getRevision,
+  listRevisions,
+} from '../../../../lib/posts';
+import { plural } from '../../../../lib/text';
+
+const post = await getPost(env.DB, Astro.params.id!);
+if (!post) return new Response(null, { status: 404 });
+
+const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1);
+const [revisions, total] = await Promise.all([
+  listRevisions(env.DB, post.id, { offset: (page - 1) * REVISIONS_PER_PAGE }),
+  countRevisions(env.DB, post.id),
+]);
+const pages = Math.max(1, Math.ceil(total / REVISIONS_PER_PAGE));
+const selectedId = Astro.url.searchParams.get('v') ?? revisions[0]?.id;
+const selected = selectedId ? await getRevision(env.DB, post.id, selectedId) : null;
+if (selectedId && !selected) return new Response(null, { status: 404 });
+const isCurrent = selected && selected.title === post.title && selected.content_json === post.content_json;
+const base = `/admin/posts/${post.id}`;
+const link = (params: Record<string, string | number>) =>
+  `${base}/history?${new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))}`;
+const LABELS = { save: 'Saved', autosave: 'Autosaved', publish: 'Published', restore: 'Restored' };
+---
+
+<AdminLayout title={`History of ${displayTitle(post)}`}>
+  <div class="title-row">
+    <h1>History</h1>
+    <a class="button" href={base}>Back to editor</a>
+  </div>
+  <div class="history">
+    <nav aria-label="Versions">
+      <ol class="versions">
+        {
+          revisions.map((revision) => (
+            <li>
+              <a href={link({ page, v: revision.id })} aria-current={revision.id === selected?.id ? 'true' : undefined}>
+                <LocalTime iso={revision.updated_at ?? revision.created_at} seconds />
+                <span class="hint">
+                  {LABELS[revision.label]} · {plural(revision.word_count, 'word')}
+                  {revision.updated_at && ' · several autosaves'}
+                </span>
+              </a>
+            </li>
+          ))
+        }
+      </ol>
+      {
+        pages > 1 && (
+          <p class="row pager">
+            {page > 1 && <a href={link({ page: page - 1 })}>Newer</a>}
+            <span class="hint">
+              Page {page} of {pages}
+            </span>
+            {page < pages && <a href={link({ page: page + 1 })}>Older</a>}
+          </p>
+        )
+      }
+    </nav>
+    {
+      selected ? (
+        <section aria-label="Selected version">
+          <div class="row version-actions">
+            {isCurrent ? (
+              <span class="hint">This matches the current version.</span>
+            ) : (
+              <button
+                class="button primary"
+                data-restore={selected.id}
+                data-post={post.id}
+                data-base={post.updated_at}
+                data-live={post.status === 'published' ? '' : undefined}
+              >
+                Restore this version
+              </button>
+            )}
+            <span class="error" role="alert" id="restore-error" />
+          </div>
+          <h2 class="version-title">{displayTitle(selected)}</h2>
+          <div class="prose" set:html={selected.html} />
+        </section>
+      ) : (
+        <p class="hint">No versions yet.</p>
+      )
+    }
+  </div>
+</AdminLayout>
+
+<script>
+  import { ApiError, send } from '../../../../components/admin/client';
+
+  const LIVE_WARNING = 'This post is live. Restoring this version changes what readers see now. Continue?';
+  const button = document.querySelector<HTMLButtonElement>('[data-restore]');
+  const error = document.getElementById('restore-error')!;
+
+  button?.addEventListener('click', async () => {
+    const { restore, post, base, live } = button.dataset;
+    let confirmLive = live !== undefined;
+    if (confirmLive && !confirm(LIVE_WARNING)) return;
+    button.disabled = true;
+    error.textContent = '';
+    try {
+      // The server checks again: a scheduled post may have gone live since this page loaded.
+      for (;;) {
+        try {
+          await send('POST', `/api/admin/posts/${post}/restore`, {
+            revision_id: restore,
+            confirm_live: confirmLive,
+            base_updated_at: base,
+          });
+          break;
+        } catch (failure) {
+          if (!(failure instanceof ApiError) || failure.code !== 'confirm_live' || confirmLive) throw failure;
+          if (!confirm(`${failure.message} Continue?`)) return;
+          confirmLive = true;
+        }
+      }
+      location.href = `/admin/posts/${post}/history`;
+    } catch (failure) {
+      const stale = failure instanceof ApiError && failure.code === 'conflict';
+      error.textContent = stale
+        ? 'The post changed since this page loaded. Reload to see the latest version before restoring.'
+        : (failure as Error).message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>

@@ -1,0 +1,33 @@
+---
+import { projectHref, type Project } from '../lib/projects';
+
+interface Props {
+  projects: Project[];
+  heading?: 'h2' | 'h3';
+}
+
+const { projects, heading: Heading = 'h2' } = Astro.props;
+---
+
+<ul class="project-list">
+  {
+    projects.map((project) => (
+      <li>
+        {project.image_url && <img src={project.image_url} alt={project.image_alt ?? ''} loading="lazy" />}
+        <Heading>
+          <a href={projectHref(project)}>{project.title}</a>
+        </Heading>
+        {project.summary && <p>{project.summary}</p>}
+        <div class="meta">
+          {project.tags.length > 0 && (
+            <ul class="status" aria-label="Status">
+              {project.tags.map((tag) => <li class="label">{tag}</li>)}
+            </ul>
+          )}
+          {project.url && <a href={project.url}>Website</a>}
+          {project.repo_url && <a href={project.repo_url}>Source</a>}
+        </div>
+      </li>
+    ))
+  }
+</ul>

@@ -1,0 +1,13 @@
+---
+import { env } from 'cloudflare:workers';
+import PostList from '../../components/PostList.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { listVisiblePosts } from '../../lib/posts';
+
+const posts = await listVisiblePosts(env.DB);
+---
+
+<BaseLayout title="Blog">
+  <h1 class="page-title">Blog</h1>
+  {posts.length > 0 ? <PostList posts={posts} /> : <p class="empty">Nothing published yet.</p>}
+</BaseLayout>

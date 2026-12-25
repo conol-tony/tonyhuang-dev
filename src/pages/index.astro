@@ -1,75 +1,74 @@
 ---
-import { getCollection } from 'astro:content';
-import BaseLayout from '../layouts/BaseLayout.astro';
+import { env } from 'cloudflare:workers';
 import PostList from '../components/PostList.astro';
-import { SITE, NOW } from '../consts';
-import { featuredProjects } from '../data/projects';
-import { talks } from '../data/talks';
+import ProjectList from '../components/ProjectList.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { listVisiblePosts } from '../lib/posts';
+import { getProfile } from '../lib/profile';
+import { listPublishedProjects } from '../lib/projects';
 
-const posts = (await getCollection('writing', ({ data }) => !data.draft)).sort(
-  (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
-);
-const latest = posts.slice(0, 3);
-const latestTalk = talks[0];
+const [profile, posts, projects] = await Promise.all([
+  getProfile(env.DB),
+  listVisiblePosts(env.DB, 3),
+  listPublishedProjects(env.DB, 4),
+]);
+const initials = profile.name
+  .split(/\s+/)
+  .map((word) => [...word][0])
+  .join('')
+  .slice(0, 2);
 ---
 
-<BaseLayout home>
-  <h1>{SITE.author}</h1>
-  <p class="lede">{SITE.tagline}</p>
-  <p>
-    This is my corner of the web: a few essays, the talks I’ve given, and the things I’m
-    building. Start with <a href="/writing/">writing</a> or <a href="/about/">about</a>.
-  </p>
-
-  <h2>Now</h2>
-  <ul class="entry-list">
+<BaseLayout description={profile.headline || undefined} image={profile.avatar_url} standfirst={!!profile.headline}>
+  <section class="profile">
     {
-      NOW.map((item) => (
-        <li class="entry">
-          <a class="entry-title" href={item.href}>
-            {item.label}
-          </a>
-          <p class="entry-desc">{item.note}</p>
-        </li>
-      ))
+      profile.avatar_url ? (
+        <img class="avatar" src={profile.avatar_url} alt={profile.name} width="96" height="96" />
+      ) : (
+        <span class="avatar" aria-hidden="true">
+          {initials}
+        </span>
+      )
     }
-  </ul>
-
-  <h2>Writing</h2>
-  <PostList posts={latest} />
-  {posts.length > latest.length && (
-    <p class="meta"><a href="/writing/">All writing →</a></p>
-  )}
-
-  <h2>Projects</h2>
-  <ul class="entry-list">
+    <h1>{profile.name}</h1>
+    {profile.headline && <p class="headline">{profile.headline}</p>}
+    {profile.location && <p class="label">{profile.location}</p>}
+    <div class="prose" set:html={profile.bio_html} />
     {
-      featuredProjects.map((project) => (
-        <li class="entry">
-          <a class="entry-title" href={project.href ?? project.repo ?? '/projects/'}>
-            {project.name}
-          </a>
-          <p class="entry-desc">{project.description}</p>
-        </li>
-      ))
+      profile.links.length > 0 && (
+        <ul class="profile-links">
+          {profile.links.map((link) => (
+            <li>
+              <a href={link.href} rel="me">
+                {link.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
     }
-  </ul>
-  <p class="meta"><a href="/projects/">All projects →</a></p>
+  </section>
 
   {
-    latestTalk && (
-      <>
-        <h2>Speaking</h2>
-        <ul class="entry-list">
-          <li class="entry">
-            <span class="entry-title">{latestTalk.title}</span>
-            <p class="entry-meta">
-              {latestTalk.event} · {latestTalk.location}
-            </p>
-          </li>
-        </ul>
-        <p class="meta"><a href="/speaking/">All talks →</a></p>
-      </>
+    posts.length > 0 && (
+      <section class="home-section">
+        <div class="section-head">
+          <h2>Latest posts</h2>
+          <a href="/blog">All posts</a>
+        </div>
+        <PostList posts={posts} heading="h3" />
+      </section>
+    )
+  }
+  {
+    projects.length > 0 && (
+      <section class="home-section">
+        <div class="section-head">
+          <h2>Projects</h2>
+          <a href="/projects">All projects</a>
+        </div>
+        <ProjectList projects={projects} heading="h3" />
+      </section>
     )
   }
 </BaseLayout>

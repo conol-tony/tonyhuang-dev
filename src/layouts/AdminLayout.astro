@@ -1,0 +1,50 @@
+---
+import '../styles/admin.css';
+
+interface Props {
+  title: string;
+  /** Hides the navigation on the login page. */
+  bare?: boolean;
+}
+
+const { title, bare = false } = Astro.props;
+const path = Astro.url.pathname;
+const nav = [
+  { href: '/admin', label: 'Posts', current: path === '/admin' || path.startsWith('/admin/posts') },
+  { href: '/admin/projects', label: 'Projects', current: path.startsWith('/admin/projects') },
+  { href: '/admin/profile', label: 'Profile', current: path.startsWith('/admin/profile') },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} — Admin</title>
+  </head>
+  <body>
+    {
+      !bare && (
+        <header class="admin-header">
+          <nav aria-label="Admin">
+            {nav.map(({ href, label, current }) => (
+              <a href={href} aria-current={current ? 'page' : undefined}>
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div class="row">
+            <a href="/">View site</a>
+            <form method="post" action="/admin/logout">
+              <button class="link">Sign out</button>
+            </form>
+          </div>
+        </header>
+      )
+    }
+    <main class="admin-main"><slot /></main>
+  </body>
+</html>

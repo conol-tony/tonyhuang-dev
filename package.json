@@ -12,16 +12,42 @@
 		"astro": "astro",
 		"generate-types": "cf workers types",
 		"deploy": "cf deploy",
-		"cf-typegen": "cf workers types"
+		"check": "cf workers types && astro check",
+		"test": "astro build && vitest run",
+		"db:migrate:local": "cf d1 migrations apply 4839a368-2e80-4a9c-8fc5-05b174ad85c7 --local",
+		"db:migrate:remote": "wrangler d1 migrations apply tonyhuang-dev-db --remote --config wrangler.d1.jsonc",
+		"test:unit": "vitest run --exclude test/site.test.ts",
+		"test:e2e": "astro build && playwright test"
 	},
 	"dependencies": {
 		"@astrojs/cloudflare": "^15.0.0",
+		"@astrojs/react": "^7.1.11",
 		"@astrojs/rss": "^4.0.20",
-		"@astrojs/sitemap": "^3.7.8",
+		"@blocknote/core": "^0.47.1",
+		"@blocknote/react": "^0.47.1",
+		"@blocknote/server-util": "^0.47.1",
+		"@blocknote/shadcn": "^0.47.1",
+		"@shikijs/core": "^4.8.2",
+		"@shikijs/engine-javascript": "^4.8.2",
+		"@shikijs/langs": "^4.8.2",
 		"astro": "^7.5.2",
-		"cf": "^1.2.0"
+		"cf": "^1.2.0",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
 	},
 	"devDependencies": {
+		"@astrojs/check": "^0.9.12",
+		"@fontsource-variable/instrument-sans": "^5.3.1",
+		"@fontsource-variable/newsreader": "^5.3.1",
+		"@fontsource/ibm-plex-mono": "^5.3.2",
+		"@playwright/test": "^1.66.1",
+		"@tailwindcss/vite": "^4.3.5",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"miniflare": "^5.20261216.0",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2",
 		"wrangler": "^4.176.0"
 	}
 }

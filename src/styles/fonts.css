@@ -1,0 +1,72 @@
+/*
+ * Three families, each with its own job; the public site and the admin both load this file.
+ *
+ * Newsreader        reading text and titles. Its optical-size axis makes it two faces in one: sturdy
+ *                   and open in paragraphs (--opsz-text), sharp and high-contrast in large titles.
+ *                   The italic has no such axis, which halves its size.
+ * Instrument Sans   navigation, dates, labels, captions.
+ * IBM Plex Mono     code.
+ */
+@import '@fontsource-variable/newsreader/opsz.css';
+@import '@fontsource-variable/newsreader/wght-italic.css';
+@import '@fontsource-variable/instrument-sans/wght.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+
+/*
+ * System fonts scaled to the size and line box of the faces above, so text does not move when those
+ * arrive. size-adjust is the ratio of average character widths; the overrides are the web font's
+ * ascent and descent divided by it. Gelasio and Liberation are the Linux equivalents.
+ */
+@font-face {
+  font-family: 'Newsreader Fallback';
+  font-style: normal;
+  src: local('Georgia'), local('Gelasio');
+  size-adjust: 95%;
+  ascent-override: 77.4%;
+  descent-override: 27.9%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Newsreader Fallback';
+  font-style: italic;
+  src: local('Georgia Italic'), local('Georgia-Italic'), local('Gelasio Italic');
+  size-adjust: 88%;
+  ascent-override: 83.5%;
+  descent-override: 30.1%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Instrument Sans Fallback';
+  src: local('Arial'), local('Liberation Sans');
+  size-adjust: 102.7%;
+  ascent-override: 94.4%;
+  descent-override: 24.3%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono Fallback';
+  src: local('Courier New'), local('Liberation Mono');
+  ascent-override: 102.5%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+}
+
+:root {
+  --serif: 'Newsreader Variable', 'Newsreader Fallback', Georgia, 'Noto Serif CJK SC', 'Songti SC', serif;
+  --sans: 'Instrument Sans Variable', 'Instrument Sans Fallback', Arial, 'Noto Sans CJK SC', sans-serif;
+  --mono: 'IBM Plex Mono', 'IBM Plex Mono Fallback', Menlo, Consolas, monospace;
+  --opsz-text: 'opsz' 14;
+
+  /* Sizes grow with the window between a phone (390px) and about 1000px. */
+  --size-page: clamp(2.75rem, 1.79rem + 3.93vw, 4.25rem);
+  --size-title: clamp(2.375rem, 1.5rem + 3.6vw, 3.75rem);
+  --size-h2: clamp(1.75rem, 1.43rem + 1.31vw, 2.25rem);
+  --size-h3: clamp(1.4375rem, 1.28rem + 0.66vw, 1.6875rem);
+  --size-h4: clamp(1.25rem, 1.19rem + 0.25vw, 1.34rem);
+  --size-lead: clamp(1.3125rem, 1.2rem + 0.49vw, 1.5rem);
+  --size-text: clamp(1.1875rem, 1.15rem + 0.16vw, 1.25rem);
+  --size-code: 0.90625rem;
+}

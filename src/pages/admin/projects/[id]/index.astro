@@ -1,0 +1,13 @@
+---
+import { env } from 'cloudflare:workers';
+import ProjectEditor from '../../../../components/admin/ProjectEditor';
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import { getProject } from '../../../../lib/projects';
+
+const project = await getProject(env.DB, Astro.params.id!);
+if (!project) return new Response(null, { status: 404 });
+---
+
+<AdminLayout title={project.title}>
+  <ProjectEditor client:only="react" project={project} />
+</AdminLayout>

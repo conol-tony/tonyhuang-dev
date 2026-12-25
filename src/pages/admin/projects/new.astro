@@ -1,0 +1,8 @@
+---
+import ProjectEditor from '../../../components/admin/ProjectEditor';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="New project">
+  <ProjectEditor client:only="react" project={null} />
+</AdminLayout>

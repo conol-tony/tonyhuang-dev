@@ -1,0 +1,382 @@
+/* Typography for HTML produced by src/lib/render.ts. */
+
+:root {
+  /* Code colours, after GitHub's light theme: all at least 4.5:1 on --wash. The editor loads this file too. */
+  --code-foreground: var(--text);
+  --code-background: var(--wash);
+  --code-token-keyword: #c21f2c;
+  --code-token-string: #0a3069;
+  --code-token-string-expression: #0a3069;
+  --code-token-constant: #0550ae;
+  --code-token-function: #7a3fd1;
+  --code-token-parameter: #953800;
+  --code-token-comment: #5f6872;
+  --code-token-punctuation: var(--text);
+  --code-token-link: #0550ae;
+  --code-token-inserted: #116329;
+  --code-token-deleted: #a40e26;
+  --code-token-changed: #953800;
+}
+
+.prose {
+  font-family: var(--serif);
+  font-size: var(--size-text);
+  font-variation-settings: var(--opsz-text);
+  line-height: 1.6;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose p {
+  margin: 0 0 1.25em;
+}
+
+.prose :is(h2, h3, h4, h5, h6) {
+  margin: 1.6em 0 0.5em;
+  font-weight: 500;
+  font-variation-settings: normal;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.prose h2 {
+  margin: 1.75em 0 0.5em;
+  font-size: var(--size-h2);
+  line-height: 1.12;
+  letter-spacing: -0.024em;
+}
+
+.prose h3 {
+  font-size: var(--size-h3);
+  letter-spacing: -0.014em;
+}
+
+/* Close to text size, so the italic sets it apart. */
+.prose h4 {
+  font-size: var(--size-h4);
+  font-style: italic;
+}
+
+.prose :is(h5, h6) {
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+/* A heading right under another belongs to it. */
+.prose h2 + h3,
+.prose h3 + h4 {
+  margin-top: 0.8em;
+}
+
+.prose strong {
+  font-weight: 650;
+}
+
+.prose a {
+  text-decoration-color: #8a8a8a;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.prose a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.prose :is(ul, ol) {
+  margin: 0 0 1.25em;
+  padding-left: 1.4em;
+}
+
+.prose li {
+  margin-bottom: 0.4em;
+}
+
+.prose li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.prose li :is(ul, ol) {
+  margin: 0.5em 0 0;
+}
+
+.prose .checklist {
+  padding-left: 0;
+  list-style: none;
+}
+
+.prose .check {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+/* The native disabled checkbox is tiny and grey; draw a box that matches the text. */
+.prose .check input {
+  flex: none;
+  position: relative;
+  top: 0.15em;
+  width: 0.9em;
+  height: 0.9em;
+  margin: 0;
+  border: 1.5px solid var(--text);
+  border-radius: 3px;
+  appearance: none;
+  background: #fff;
+}
+
+.prose .check input:checked {
+  background: var(--text);
+}
+
+.prose .check input:checked::after {
+  content: '';
+  position: absolute;
+  left: 30%;
+  top: 8%;
+  width: 30%;
+  height: 58%;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.prose .check input:checked + div > span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.prose blockquote {
+  margin: 2em 0;
+  padding-block: 1.1em 1.2em;
+  border-block: 1px solid var(--rule);
+  border-top-color: var(--text);
+  font-size: 1.08em;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+/* Emphasis inside italics goes back to upright. */
+.prose blockquote :is(strong, em) {
+  font-style: normal;
+}
+
+.prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.prose hr {
+  margin: 2.6em 0;
+  border: 0;
+  color: var(--muted);
+  line-height: 1;
+  text-align: center;
+}
+
+.prose hr::before {
+  content: '· · ·';
+  font-size: 1.4em;
+  word-spacing: 0.5em;
+}
+
+.prose code {
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+  background: var(--wash);
+  font-family: var(--mono);
+  font-size: 0.82em;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.prose pre {
+  margin: 1.6em 0;
+  padding: 20px 24px;
+  overflow-x: auto;
+  border-radius: 4px;
+  background: var(--wash);
+  font-size: var(--size-code);
+  line-height: 1.65;
+  tab-size: 2;
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+/* Kinds of token from src/lib/highlight.ts. */
+.prose .token-keyword {
+  color: var(--code-token-keyword);
+}
+
+.prose .token-string {
+  color: var(--code-token-string);
+}
+
+.prose .token-string-expression {
+  color: var(--code-token-string-expression);
+}
+
+.prose .token-constant {
+  color: var(--code-token-constant);
+}
+
+.prose .token-function {
+  color: var(--code-token-function);
+}
+
+.prose .token-parameter {
+  color: var(--code-token-parameter);
+}
+
+.prose .token-comment {
+  color: var(--code-token-comment);
+}
+
+.prose .token-punctuation {
+  color: var(--code-token-punctuation);
+}
+
+.prose .token-link {
+  color: var(--code-token-link);
+}
+
+.prose .token-inserted {
+  color: var(--code-token-inserted);
+}
+
+.prose .token-deleted {
+  color: var(--code-token-deleted);
+}
+
+.prose .token-changed {
+  color: var(--code-token-changed);
+}
+
+.prose figure {
+  margin: 2.4em 0;
+}
+
+.prose figure img {
+  display: block;
+  margin-inline: auto;
+}
+
+.prose figure.align-right img {
+  margin-right: 0;
+}
+
+.prose figcaption {
+  margin-top: 12px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.prose .table-wrap {
+  margin: 2em 0;
+  overflow-x: auto;
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 1px solid var(--text);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.prose :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose th {
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.prose tr > :first-child {
+  padding-left: 0;
+}
+
+.prose tr > :last-child {
+  padding-right: 0;
+}
+
+.prose details {
+  margin: 0 0 1.25em;
+}
+
+.prose summary {
+  cursor: pointer;
+}
+
+.prose summary > * {
+  display: inline;
+}
+
+.prose summary ~ * {
+  margin-top: 0.8em;
+}
+
+.prose .nested {
+  padding-left: 1.5em;
+}
+
+.prose .align-center {
+  text-align: center;
+}
+
+.prose .align-right {
+  text-align: right;
+}
+
+.prose .align-justify {
+  text-align: justify;
+}
+
+/* BlockNote's own palette, so published text matches the editor. */
+.prose .color-gray { color: #9b9a97; }
+.prose .color-brown { color: #64473a; }
+.prose .color-red { color: #e03e3e; }
+.prose .color-orange { color: #d9730d; }
+.prose .color-yellow { color: #dfab01; }
+.prose .color-green { color: #4d6461; }
+.prose .color-blue { color: #0b6e99; }
+.prose .color-purple { color: #6940a5; }
+.prose .color-pink { color: #ad1a72; }
+.prose .bg-gray { background: #ebeced; }
+.prose .bg-brown { background: #e9e5e3; }
+.prose .bg-red { background: #fbe4e4; }
+.prose .bg-orange { background: #f6e9d9; }
+.prose .bg-yellow { background: #fbf3db; }
+.prose .bg-green { background: #ddedea; }
+.prose .bg-blue { background: #ddebf1; }
+.prose .bg-purple { background: #eae4f2; }
+.prose .bg-pink { background: #f4dfeb; }
+
+@media (max-width: 600px) {
+  .prose pre {
+    padding: 16px;
+  }
+}

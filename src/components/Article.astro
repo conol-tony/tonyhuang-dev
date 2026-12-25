@@ -1,0 +1,29 @@
+---
+import { liveDate, type Post } from '../lib/posts';
+import { dimensions, type ImageSize } from '../lib/render';
+import { formatDate, readingMinutes } from '../lib/text';
+
+interface Props {
+  post: Post;
+  author: string;
+  coverSize?: ImageSize;
+}
+
+const { post, author, coverSize } = Astro.props;
+---
+
+<article>
+  <header class="article-header">
+    <h1>{post.title}</h1>
+    {post.excerpt && <p class="standfirst">{post.excerpt}</p>}
+    <p class="byline">
+      <a href="/">{author}</a>
+      <span class="label">
+        <time datetime={liveDate(post)}>{formatDate(liveDate(post))}</time> · {readingMinutes(post.word_count)} min read
+      </span>
+    </p>
+  </header>
+  {post.cover_url && <img class="cover" src={post.cover_url} alt={post.cover_alt ?? ''} {...dimensions(coverSize)} />}
+  <div class="prose" set:html={post.html} />
+  {post.tags.length > 0 && <p class="tags label">Filed under {post.tags.join(' · ')}</p>}
+</article>

@@ -1,0 +1,25 @@
+---
+import type { Project } from '../lib/projects';
+import { dimensions, type ImageSize } from '../lib/render';
+
+interface Props {
+  project: Project;
+  imageSize?: ImageSize;
+}
+
+const { project, imageSize } = Astro.props;
+---
+
+<article>
+  <header class="article-header">
+    <h1>{project.title}</h1>
+    {project.summary && <p class="standfirst">{project.summary}</p>}
+    <p class="project-links">
+      {project.url && <a href={project.url}>Website</a>}
+      {project.repo_url && <a href={project.repo_url}>Source</a>}
+    </p>
+  </header>
+  {project.image_url && <img class="cover" src={project.image_url} alt={project.image_alt ?? ''} {...dimensions(imageSize)} />}
+  <div class="prose" set:html={project.html} />
+  {project.tags.length > 0 && <p class="tags label">{project.tags.join(' · ')}</p>}
+</article>

@@ -1,0 +1,12 @@
+---
+import { env } from 'cloudflare:workers';
+import ProfileEditor from '../../components/admin/ProfileEditor';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { getProfile } from '../../lib/profile';
+
+const profile = await getProfile(env.DB);
+---
+
+<AdminLayout title="Profile">
+  <ProfileEditor client:only="react" profile={profile} />
+</AdminLayout>

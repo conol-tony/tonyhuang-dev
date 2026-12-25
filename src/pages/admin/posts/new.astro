@@ -1,0 +1,8 @@
+---
+import PostEditor from '../../../components/admin/PostEditor';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="New post">
+  <PostEditor client:only="react" post={null} />
+</AdminLayout>
